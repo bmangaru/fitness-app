@@ -9,8 +9,49 @@ export const setVolume = (s: Pick<SetEntry, 'weight' | 'reps'>) => s.weight * s.
 /** Estimated one-rep max, your sheets' formula: ROUND(weight × (1 + reps/30), 1). */
 export const est1RM = (s: Pick<SetEntry, 'weight' | 'reps'>) => (s.reps > 0 ? round1(s.weight * (1 + s.reps / 30)) : 0);
 
-/** A set that counts: ticked, with at least one rep. */
-export const counts = (s: SetEntry) => s.done && s.reps > 0;
+/** Filled in: reps for a lift, time for cardio. */
+export const filled = (s: SetEntry) => s.reps > 0 || (s.seconds ?? 0) > 0;
+
+/** A set that counts: ticked and filled in. */
+export const counts = (s: SetEntry) => s.done && filled(s);
+
+/** A set as a fresh, unticked copy (for "last time's numbers"). */
+const fresh = (p: SetEntry): SetEntry => {
+  const { done, doneAt, ...rest } = p;
+  return { ...rest, done: false };
+};
+
+// ---------------- Cardio ----------------
+
+/** 1200 → "20:00", 3725 → "1:02:05". */
+export function hms(seconds: number) {
+  return clock(seconds);
+}
+
+/** Seconds per mile, or null without a distance. */
+export const paceOf = (s: Pick<SetEntry, 'seconds' | 'miles'>) => ((s.miles ?? 0) >= 0.05 && (s.seconds ?? 0) > 0 ? (s.seconds as number) / (s.miles as number) : null);
+
+/** "12:30 /mi" */
+export const paceText = (secPerMile: number | null) => (secPerMile ? `${clock(Math.round(secPerMile))} /mi` : '');
+
+/** "20:00 · 1.6 mi · level 8" */
+export function cardioText(s: SetEntry, levelName = 'level') {
+  const parts = [clock(s.seconds ?? 0)];
+  if (s.miles) parts.push(`${fmt(s.miles)} mi`);
+  if (s.level) parts.push(`${levelName} ${fmt(s.level)}`);
+  if (s.calories) parts.push(`${Math.round(s.calories)} cal`);
+  return parts.join(' · ');
+}
+
+/** One sentence for a cardio exercise's rounds: "20:00 · 1.6 mi" or "2 rounds · 35:00 · 3.1 mi". */
+export function cardioSummary(sets: SetEntry[]) {
+  const done = sets.filter(counts);
+  const secs = done.reduce((n, s) => n + (s.seconds ?? 0), 0);
+  const miles = done.reduce((n, s) => n + (s.miles ?? 0), 0);
+  const parts = [clock(secs)];
+  if (miles) parts.push(`${fmt(miles)} mi`);
+  return (done.length > 1 ? `${done.length} rounds · ` : '') + parts.join(' · ');
+}
 
 export function workoutStats(w: Workout) {
   let sets = 0;
@@ -43,17 +84,17 @@ export function lastDone(workouts: Workout[], exerciseId: string): number | null
 }
 
 /** New sets, filled in with last time's numbers so a normal set is just a tap on ✓. */
-export function startingSets(previous: SetEntry[]): SetEntry[] {
-  if (!previous.length) return [{ weight: 0, reps: 0, done: false }];
-  return previous.map((p) => ({ weight: p.weight, reps: p.reps, done: false }));
+export function startingSets(previous: SetEntry[], cardio = false): SetEntry[] {
+  if (!previous.length) return [cardio ? { weight: 0, reps: 0, seconds: 0, done: false } : { weight: 0, reps: 0, done: false }];
+  return previous.map(fresh);
 }
 
 /** One more set: last time's matching set if there was one, otherwise a copy of the set above. */
 export function nextSet(sets: SetEntry[], previous: SetEntry[]): SetEntry {
   const p = previous[sets.length];
-  if (p) return { weight: p.weight, reps: p.reps, done: false };
+  if (p) return fresh(p);
   const last = sets[sets.length - 1];
-  return { weight: last?.weight ?? 0, reps: last?.reps ?? 0, done: false };
+  return last ? fresh(last) : { weight: 0, reps: 0, done: false };
 }
 
 export function startWorkout(data: Data, name: string, routineId: string | null, exerciseIds: string[], now = Date.now()): Workout {
@@ -64,13 +105,13 @@ export function startWorkout(data: Data, name: string, routineId: string | null,
     startedAt: now,
     finishedAt: null,
     note: '',
-    exercises: exerciseIds.map((id) => ({ exerciseId: id, sets: startingSets(previousFor(data.workouts, id)) })),
+    exercises: exerciseIds.map((id) => ({ exerciseId: id, sets: startingSets(previousFor(data.workouts, id), data.exercises.find((e) => e.id === id)?.muscle === 'cardio') })),
   };
 }
 
 /** Sets that were filled in but never ticked. */
 export function unfinishedSets(w: Workout) {
-  return w.exercises.reduce((n, ex) => n + ex.sets.filter((s) => !s.done && s.reps > 0).length, 0);
+  return w.exercises.reduce((n, ex) => n + ex.sets.filter((s) => !s.done && filled(s)).length, 0);
 }
 
 /**
@@ -82,7 +123,7 @@ export function finishWorkout(w: Workout, unfinished: 'complete' | 'discard', no
     .map((ex) => ({
       ...ex,
       sets: ex.sets
-        .map((s) => (!s.done && unfinished === 'complete' && s.reps > 0 ? { ...s, done: true, doneAt: now } : s))
+        .map((s) => (!s.done && unfinished === 'complete' && filled(s) ? { ...s, done: true, doneAt: now } : s))
         .filter(counts),
     }))
     .filter((ex) => ex.sets.length > 0);
@@ -217,6 +258,7 @@ export function nextUp(w: Workout, ei: number, si: number, nameOf: (id: string) 
     const prev = previousOf(id);
     if (!prev.length) return 'first time';
     const p = prev[Math.min(setIndex, prev.length - 1)];
+    if ((p.seconds ?? 0) > 0) return `last time ${cardioText(p)}`;
     return `last time ${fmt(p.weight)} × ${p.reps}`;
   };
   const next = ex.sets.findIndex((s, j) => j > si && !s.done);
@@ -238,4 +280,30 @@ export function stepRest(sec: number, dir: 1 | -1) {
   if (dir > 0) return sec <= 0 ? 30 : Math.min(REST_MAX, Math.floor(sec / 30) * 30 + 30);
   if (sec <= 30) return 0;
   return Math.ceil(sec / 30) * 30 - 30;
+}
+
+/** One point per workout for a cardio exercise: total time and miles, and the best pace. */
+export function cardioPoints(workouts: Workout[], exerciseId: string) {
+  const pts: { at: number; seconds: number; miles: number; pace: number | null }[] = [];
+  for (const w of workouts) {
+    if (w.finishedAt == null) continue;
+    const ex = w.exercises.find((e) => e.exerciseId === exerciseId);
+    const sets = ex?.sets.filter(counts) ?? [];
+    if (!sets.length) continue;
+    const paces = sets.map(paceOf).filter((p): p is number => p != null);
+    pts.push({ at: w.startedAt, seconds: sets.reduce((n, s) => n + (s.seconds ?? 0), 0), miles: sets.reduce((n, s) => n + (s.miles ?? 0), 0), pace: paces.length ? Math.min(...paces) : null });
+  }
+  return pts.reverse();
+}
+
+/**
+ * Time as you'd say it: "20" is 20 minutes, "2030" is 20:30 and "130" is 1:30.
+ */
+export function parseTime(digits: string) {
+  const d = digits.replace(/[^0-9]/g, '').slice(0, 5);
+  if (!d) return 0;
+  if (d.length <= 2) return Number(d) * 60;
+  const secs = Number(d.slice(-2));
+  const mins = Number(d.slice(0, -2));
+  return mins * 60 + Math.min(59, secs);
 }

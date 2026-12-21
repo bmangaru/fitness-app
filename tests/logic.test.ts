@@ -92,10 +92,21 @@ test('Next up names the next set, then the next exercise', async () => {
     ],
   };
   const names = (id: string) => ({ bench: 'Bench Press', lateral: 'Lateral Raises' })[id] ?? id;
-  assert.equal(nextUp(wk, 0, 0, names).subtitle, 'Set 2 next');
+  assert.equal(nextUp(wk, 0, 0, names).subtitle, 'Set 2 next · first time');
+  const prev = (id: string) => (id === 'bench' ? [{ weight: 50, reps: 8, done: true }, { weight: 50, reps: 6, done: true }] : [{ weight: 5, reps: 10, done: true }]);
+  assert.equal(nextUp(wk, 0, 0, names, prev).subtitle, 'Set 2 next · last time 50 × 6');
   assert.equal(nextUp(wk, 0, 0, names).body, 'Bench Press · Set 2 is up');
   wk.exercises[0].sets[1].done = true;
-  assert.equal(nextUp(wk, 0, 1, names).subtitle, 'Next up: Lateral Raises');
+  assert.equal(nextUp(wk, 0, 1, names, prev).subtitle, 'Next up: Lateral Raises · last time 5 × 10');
   wk.exercises[1].sets[0].done = true;
   assert.equal(nextUp(wk, 1, 0, names).subtitle, 'Last set done');
+});
+
+test('cardio time is typed the way you say it', async () => {
+  const { parseTime } = await import('../src/logic.ts');
+  assert.equal(parseTime('20'), 1200);
+  assert.equal(parseTime('2030'), 1230);
+  assert.equal(parseTime('130'), 90);
+  assert.equal(parseTime('5'), 300);
+  assert.equal(parseTime(''), 0);
 });

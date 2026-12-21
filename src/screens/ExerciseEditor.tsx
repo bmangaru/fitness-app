@@ -52,14 +52,14 @@ export default function ExerciseEditor({ id, nav }: { id: string | null; nav: Na
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top', 'bottom']}>
       <TopBar onBack={() => nav.back()} title={existing ? 'Edit exercise' : 'New exercise'} />
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, gap: 20 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-        <ExerciseForm name={draft.name} muscle={draft.muscle} equipment={draft.equipment} onChange={(p) => setDraft({ ...draft, ...p })} autoFocus={!existing} />
+        <ExerciseForm value={draft} onChange={(p) => setDraft({ ...draft, ...p })} autoFocus={!existing} />
 
         <View style={{ gap: 6 }}>
           <Field label="Cue" value={draft.cue} onChangeText={(t) => setDraft({ ...draft, cue: t })} placeholder="Seat one down from top" multiline />
           <Text style={[ui.rowSub, { marginHorizontal: 4 }]}>Shown under the name every time you do it.</Text>
         </View>
 
-        <View style={{ gap: 8 }}>
+        {draft.muscle === 'cardio' ? null : <View style={{ gap: 8 }}>
           <SectionLabel>Rest after each set</SectionLabel>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {REST.map((r) => (
@@ -71,7 +71,7 @@ export default function ExerciseEditor({ id, nav }: { id: string | null; nav: Na
               />
             ))}
           </View>
-        </View>
+        </View>}
 
         <Button label="Save" onPress={save} />
         {existing ? <Button label="Delete exercise" kind="danger" onPress={remove} /> : null}

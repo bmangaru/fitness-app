@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import LineChart from '../components/LineChart';
 import { Card, Chip, PageHeader, SectionLabel, Stat } from '../components/ui';
-import { ago, bestFor, fmt, progressPoints } from '../logic';
+import { ago, bestFor, cardioPoints, clock, fmt, paceText, progressPoints } from '../logic';
+import { isCardio } from '../library';
 import { weekReview } from '../progress';
 import { useData } from '../store';
 import { C } from '../theme';
@@ -59,6 +60,10 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
               ))}
             </ScrollView>
 
+            {isCardio(exercise) ? (
+              <CardioProgress exerciseId={exercise.id} />
+            ) : (
+              <>
             <Card style={{ padding: 18, flexDirection: 'row', gap: 12 }}>
               <Stat value={best ? `${fmt(best.weight)} × ${best.reps}` : '—'} label="Best set" />
               <Stat value={`${fmt(best1RM)} lb`} label="Est. 1RM" color={C.blue} />
@@ -91,6 +96,8 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
                 </Card>
               </View>
             ) : null}
+              </>
+            )}
           </>
         )}
       </ScrollView>
@@ -126,5 +133,64 @@ function WeekInReview() {
         ) : null}
       </Card>
     </View>
+  );
+}
+
+type CardioMeasure = 'miles' | 'pace' | 'time';
+
+/** A cardio exercise: distance, pace or time per workout, and your bests. */
+function CardioProgress({ exerciseId }: { exerciseId: string }) {
+  const { data } = useData();
+  const [measure, setMeasure] = useState<CardioMeasure>('miles');
+  const pts = cardioPoints(data.workouts, exerciseId);
+  const hasMiles = pts.some((p) => p.miles > 0);
+  const m: CardioMeasure = !hasMiles && measure !== 'time' ? 'time' : measure;
+  const longest = Math.max(0, ...pts.map((p) => p.miles));
+  const paces = pts.map((p) => p.pace).filter((p): p is number => p != null);
+  const bestPace = paces.length ? Math.min(...paces) : null;
+  const last = pts[pts.length - 1];
+  const series = pts
+    .map((p) => ({ at: p.at, value: m === 'miles' ? p.miles : m === 'pace' ? p.pace ?? 0 : p.seconds / 60 }))
+    .filter((p) => p.value > 0);
+  return (
+    <>
+      <Card style={{ padding: 18, flexDirection: 'row', gap: 12 }}>
+        <Stat value={hasMiles ? `${fmt(longest)} mi` : '—'} label="Longest" color={C.green} />
+        <Stat value={bestPace ? clock(Math.round(bestPace)) : '—'} label="Best pace /mi" />
+        <Stat value={last ? ago(last.at) : '—'} label="Last time" />
+      </Card>
+      <Card style={{ padding: 16, gap: 14 }}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {hasMiles ? <Chip label="Distance" selected={m === 'miles'} onPress={() => setMeasure('miles')} /> : null}
+          {hasMiles ? <Chip label="Pace" selected={m === 'pace'} onPress={() => setMeasure('pace')} /> : null}
+          <Chip label="Time" selected={m === 'time'} onPress={() => setMeasure('time')} />
+        </View>
+        {series.length ? (
+          <LineChart
+            points={series}
+            color={C.green}
+            unit={m === 'miles' ? 'mi' : m === 'pace' ? '/mi' : 'min'}
+            format={m === 'pace' ? (n) => clock(Math.round(n)) : fmt}
+          />
+        ) : (
+          <Text style={{ color: C.sub, fontSize: 14 }}>Nothing to chart yet.</Text>
+        )}
+        <Text style={{ color: C.sub, fontSize: 13, lineHeight: 18 }}>
+          {m === 'miles' ? 'Miles each workout, all rounds together.' : m === 'pace' ? 'Your fastest round each workout. Lower is faster.' : 'Minutes each workout, all rounds together.'}
+        </Text>
+      </Card>
+      {last ? (
+        <View style={{ gap: 8 }}>
+          <SectionLabel>Last time</SectionLabel>
+          <Card style={{ padding: 16 }}>
+            <Text style={{ color: C.text, fontSize: 15 }}>
+              {clock(last.seconds)}
+              {last.miles ? ` · ${fmt(last.miles)} mi` : ''}
+              {last.pace ? ` · ${paceText(last.pace)}` : ''}
+            </Text>
+          </Card>
+        </View>
+      ) : null}
+    </>
   );
 }

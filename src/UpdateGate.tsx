@@ -3,8 +3,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Image, Text, View } from 'react-native';
 import { C } from './theme';
 
-const CHECK_TIMEOUT_MS = 4000; // don't hold up the app on slow or no internet
-const DOWNLOAD_TIMEOUT_MS = 15000;
+const CHECK_TIMEOUT_MS = 8000; // don't hold up the app forever on slow or no internet
+const DOWNLOAD_TIMEOUT_MS = 90000; // once an update is found, wait for it: no second open needed
 const RECHECK_AFTER_MS = 30 * 60 * 1000; // re-check when you come back after 30+ min
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
@@ -30,7 +30,9 @@ export default function UpdateGate({ children }: { children: React.ReactNode }) 
         const result = await withTimeout(Updates.checkForUpdateAsync(), CHECK_TIMEOUT_MS);
         if (result?.isAvailable) {
           setPhase('updating');
-          const fetched = await withTimeout(Updates.fetchUpdateAsync(), DOWNLOAD_TIMEOUT_MS);
+          // Stay on "Updating Lift…" until the download is done, so the new version opens straight away.
+          let fetched = await withTimeout(Updates.fetchUpdateAsync(), DOWNLOAD_TIMEOUT_MS);
+          if (!fetched) fetched = await withTimeout(Updates.fetchUpdateAsync(), 30000); // one retry on a slow line
           if (fetched?.isNew) {
             await Updates.reloadAsync(); // restarts into the new version
             return;
@@ -48,6 +50,7 @@ export default function UpdateGate({ children }: { children: React.ReactNode }) 
     check(true);
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active' && Date.now() - lastCheck.current > RECHECK_AFTER_MS) check(false);
+      // An update that finished downloading in the background: use it next time the app opens fresh.
     });
     return () => sub.remove();
   }, [check]);

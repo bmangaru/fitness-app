@@ -5,7 +5,7 @@ import { fmt, shortDate } from '../logic';
 import { C } from '../theme';
 
 /** A simple line over time: one dot per workout, lowest and highest on the left, first and last date below. */
-export default function LineChart({ points, color = C.blue, unit = 'lb' }: { points: { at: number; value: number }[]; color?: string; unit?: string }) {
+export default function LineChart({ points, color = C.blue, unit = 'lb', format = fmt }: { points: { at: number; value: number }[]; color?: string; unit?: string; format?: (n: number) => string }) {
   const [width, setWidth] = useState(0);
   const height = 160;
   const pad = 10;
@@ -27,10 +27,10 @@ export default function LineChart({ points, color = C.blue, unit = 'lb' }: { poi
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: C.sub, fontSize: 12 }}>
-          {fmt(lo)}–{fmt(hi)} {unit}
+          {format(lo)}–{format(hi)} {unit}
         </Text>
         <Text style={{ color, fontSize: 12, fontWeight: '700' }}>
-          Latest {fmt(last.value)} {unit}
+          Latest {format(last.value)} {unit}
         </Text>
       </View>
       <View style={{ height }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>

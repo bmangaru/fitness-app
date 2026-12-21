@@ -8,7 +8,8 @@ import MuscleBadge from '../components/MuscleIcon';
 import { NextMedalRow, WeekRingView } from '../components/Progression';
 import { Button, Card, Divider, SectionLabel, Stat, TopBar, s as ui } from '../components/ui';
 import * as haptic from '../haptics';
-import { duration, est1RM, finishWorkout, fmt, workoutStats } from '../logic';
+import { cardioSummary, clock, duration, est1RM, finishWorkout, fmt, paceText, workoutStats } from '../logic';
+import { isCardio } from '../library';
 import { addWorkout, Earned, PR, previewWorkout } from '../progress';
 import { endRest } from '../rest';
 import { useData } from '../store';
@@ -17,6 +18,8 @@ import { C } from '../theme';
 const GOLD = '#E0AE45';
 
 export function prText(pr: PR) {
+  if (pr.kind === 'distance' && pr.set) return `${fmt(pr.value)} mi in ${clock(pr.set.seconds ?? 0)} · longest yet`;
+  if (pr.kind === 'pace' && pr.set) return `${paceText(pr.value)} over ${fmt(pr.set.miles ?? 0)} mi · fastest yet`;
   if (pr.kind === 'weight' && pr.set) return `${fmt(pr.set.weight)} lb × ${pr.set.reps} · heaviest yet`;
   if (pr.kind === '1rm' && pr.set) return `${fmt(pr.set.weight)} lb × ${pr.set.reps} · best est. 1RM, ${fmt(pr.value)} lb`;
   return `${fmt(pr.value)} lb in total · most volume yet`;
@@ -169,11 +172,13 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
                     <MuscleBadge muscle={ex?.muscle ?? 'other'} />
                     <View style={{ flex: 1 }}>
                       <Text style={ui.rowText}>{ex?.name ?? 'Exercise'}</Text>
-                      <Text style={ui.rowSub}>{we.sets.map((s) => `${fmt(s.weight)}×${s.reps}`).join('  ·  ')}</Text>
+                      <Text style={ui.rowSub}>{isCardio(ex) ? cardioSummary(we.sets) : we.sets.map((s) => `${fmt(s.weight)}×${s.reps}`).join('  ·  ')}</Text>
                     </View>
-                    <Text style={[ui.rowSub, { color: C.faint }]}>
-                      {fmt(top.weight)} × {top.reps}
-                    </Text>
+                    {isCardio(ex) ? null : (
+                      <Text style={[ui.rowSub, { color: C.faint }]}>
+                        {fmt(top.weight)} × {top.reps}
+                      </Text>
+                    )}
                   </View>
                 </View>
               );

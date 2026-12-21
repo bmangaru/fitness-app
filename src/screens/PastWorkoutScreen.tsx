@@ -9,8 +9,10 @@ import MuscleBadge from '../components/MuscleIcon';
 import SwipeRow from '../components/SwipeRow';
 import { Button, Card, Chip, SectionLabel, TopBar } from '../components/ui';
 import * as haptic from '../haptics';
-import { counts, dayLabel, newId, previousFor, startingSets } from '../logic';
-import { addWorkout, Earned } from '../progress';
+import { counts, dayLabel, filled, newId, previousFor, startingSets } from '../logic';
+import { addWorkout, bestsFor, Earned } from '../progress';
+import { isCardio } from '../library';
+import CardioRounds from '../components/CardioRounds';
 import { useData } from '../store';
 import { C } from '../theme';
 import type { SetEntry, WorkoutExercise } from '../types';
@@ -38,7 +40,7 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
   const today = new Date();
   const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack, 12);
 
-  const fill = (ids: string[]) => ids.map((id) => ({ exerciseId: id, sets: startingSets(previousFor(data.workouts, id)) }));
+  const fill = (ids: string[]) => ids.map((id) => ({ exerciseId: id, sets: startingSets(previousFor(data.workouts, id), isCardio(data.exercises.find((e) => e.id === id))) }));
   const pickRoutine = (id: string | null) => {
     setRoutineId(id);
     const r = data.routines.find((x) => x.id === id);
@@ -57,10 +59,10 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
   if (celebrate) return <MedalPopup medals={celebrate.medals} onClose={() => goToWorkout(celebrate.id)} onSeeMedals={() => { nav.home('history'); nav.open({ name: 'medals' }); }} />;
 
   const save = () => {
-    const cleaned = exercises.map((ex) => ({ ...ex, sets: ex.sets.filter((s) => s.reps > 0).map((s) => ({ ...s, done: true })) })).filter((ex) => ex.sets.some(counts));
+    const cleaned = exercises.map((ex) => ({ ...ex, sets: ex.sets.filter(filled).map((s) => ({ ...s, done: true })) })).filter((ex) => ex.sets.some(counts));
     if (!cleaned.length) {
       haptic.warn();
-      return Alert.alert('Add a set first', 'Fill in the weight and reps of at least one set.');
+      return Alert.alert('Add a set first', 'Fill in at least one set (weight and reps) or cardio round (time).');
     }
     const w = { id: newId(), name: name.trim() || 'Workout', routineId, startedAt: day.getTime(), finishedAt: day.getTime() + minutes * 60000, note: note.trim(), exercises: cleaned, manual: true };
     haptic.success();
@@ -119,6 +121,24 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
                   <Ionicons name="close" size={20} color={C.sub} />
                 </Pressable>
               </View>
+              {isCardio(ex) ? (
+                <CardioRounds
+                  exercise={ex}
+                  sets={we.sets}
+                  previous={previousFor(data.workouts, we.exerciseId)}
+                  best={bestsFor(data.workouts, we.exerciseId)}
+                  live={false}
+                  keysId={KEYS_ID}
+                  onSet={(si, patch) => editSet(ei, si, patch)}
+                  onAdd={() => setExercises((l) => l.map((x, i) => (i !== ei ? x : { ...x, sets: [...x.sets, { ...(x.sets[x.sets.length - 1] ?? { weight: 0, reps: 0, seconds: 0 }), done: false }] })))}
+                  onDelete={(si) => {
+                    haptic.thud();
+                    setExercises((l) => l.map((x, i) => (i !== ei ? x : { ...x, sets: x.sets.filter((_, j) => j !== si) })));
+                  }}
+                  onSwipe={(a) => setScrollOn(!a)}
+                />
+              ) : (
+              <>
               <View style={{ flexDirection: 'row', paddingHorizontal: 4 }}>
                 <Text style={[st.head, { width: 40 }]}>SET</Text>
                 <Text style={[st.head, { flex: 1, textAlign: 'center' }]}>LBS</Text>
@@ -150,6 +170,8 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
                 <Ionicons name="add" size={18} color={C.text} />
                 <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>Add set</Text>
               </Pressable>
+              </>
+              )}
             </View>
           );
         })}

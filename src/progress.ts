@@ -5,7 +5,7 @@
 // Everything is worked out from saved workouts, never kept as separate counts: deleting a
 // mistaken workout rolls progress back, and editing one never counts it twice.
 
-import { counts, est1RM, setVolume } from './logic';
+import { counts, est1RM, paceOf, setVolume } from './logic';
 import type { MedalRecord, Settings, SetEntry, Workout } from './types';
 
 const DAY = 86400000;
@@ -99,11 +99,19 @@ export function weekStreak(ws: Workout[], settings: Pick<Settings, 'weeklyGoal' 
 
 // ---------------- Personal records ----------------
 
-export type Best = { heaviest: number; best1RM: number; bestVolume: number; logged: boolean };
+export type Best = {
+  heaviest: number;
+  best1RM: number;
+  bestVolume: number;
+  /** Cardio: longest distance in one round, and fastest pace (seconds a mile; 0 = none yet). */
+  bestMiles: number;
+  bestPace: number;
+  logged: boolean;
+};
 
 /** Your bests for an exercise from finished workouts you logged live (added ones don't count). */
 export function bestsFor(ws: Workout[], exerciseId: string, excludeId?: string, before = Infinity): Best {
-  const b: Best = { heaviest: 0, best1RM: 0, bestVolume: 0, logged: false };
+  const b: Best = { heaviest: 0, best1RM: 0, bestVolume: 0, bestMiles: 0, bestPace: 0, logged: false };
   for (const w of ws) {
     if (w.id === excludeId || w.finishedAt == null || w.manual || w.startedAt >= before) continue;
     for (const ex of w.exercises) {
@@ -112,6 +120,9 @@ export function bestsFor(ws: Workout[], exerciseId: string, excludeId?: string, 
       for (const s of ex.sets) {
         if (!counts(s)) continue;
         b.logged = true;
+        b.bestMiles = Math.max(b.bestMiles, s.miles ?? 0);
+        const pace = paceOf(s);
+        if (pace && (!b.bestPace || pace < b.bestPace)) b.bestPace = pace;
         b.heaviest = Math.max(b.heaviest, s.weight);
         b.best1RM = Math.max(b.best1RM, est1RM(s));
         vol += setVolume(s);
@@ -125,10 +136,20 @@ export function bestsFor(ws: Workout[], exerciseId: string, excludeId?: string, 
 /** Does this ticked set beat your best? Only once you have history for the exercise. */
 export function setIsPR(s: SetEntry, best: Best) {
   if (!counts(s) || !best.logged) return false;
+  if ((s.seconds ?? 0) > 0) return cardioPR(s, best) != null;
   return s.weight > best.heaviest || est1RM(s) > best.best1RM;
 }
 
-export type PR = { exerciseId: string; kind: 'weight' | '1rm' | 'volume'; set?: SetEntry; value: number };
+/** Which cardio record a round beats, if any: a longer distance, or a faster pace. */
+export function cardioPR(s: SetEntry, best: Best): 'distance' | 'pace' | null {
+  if (!best.logged) return null;
+  if ((s.miles ?? 0) > best.bestMiles && best.bestMiles > 0) return 'distance';
+  const pace = paceOf(s);
+  if (pace && best.bestPace && pace < best.bestPace) return 'pace';
+  return null;
+}
+
+export type PR = { exerciseId: string; kind: 'weight' | '1rm' | 'volume' | 'distance' | 'pace'; set?: SetEntry; value: number };
 
 /** The records a workout set, at most one line per exercise (the biggest news first). */
 export function workoutPRs(w: Workout, ws: Workout[]): PR[] {
@@ -139,6 +160,14 @@ export function workoutPRs(w: Workout, ws: Workout[]): PR[] {
     if (!best.logged) continue;
     const sets = ex.sets.filter(counts);
     if (!sets.length) continue;
+    if (sets.some((s) => (s.seconds ?? 0) > 0)) {
+      // Cardio: the longest round, else the fastest.
+      const far = sets.reduce((a, b) => ((b.miles ?? 0) > (a.miles ?? 0) ? b : a));
+      const quick = sets.filter((s) => paceOf(s)).sort((a, b) => (paceOf(a) as number) - (paceOf(b) as number))[0];
+      if (best.bestMiles > 0 && (far.miles ?? 0) > best.bestMiles) out.push({ exerciseId: ex.exerciseId, kind: 'distance', set: far, value: far.miles as number });
+      else if (quick && best.bestPace && (paceOf(quick) as number) < best.bestPace) out.push({ exerciseId: ex.exerciseId, kind: 'pace', set: quick, value: paceOf(quick) as number });
+      continue;
+    }
     const top = sets.reduce((a, b) => (est1RM(b) > est1RM(a) ? b : a));
     const heavy = sets.reduce((a, b) => (b.weight > a.weight ? b : a));
     const vol = sets.reduce((n, s) => n + setVolume(s), 0);

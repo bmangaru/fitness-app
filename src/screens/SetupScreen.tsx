@@ -3,12 +3,15 @@ import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import React, { useEffect, useState } from 'react';
-import { AppState, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import MuscleBadge from '../components/MuscleIcon';
 import { Card, Chip, Divider, SectionLabel, TopBar, s as ui } from '../components/ui';
-import { clock } from '../logic';
+import { ago, clock } from '../logic';
+import * as haptic from '../haptics';
+import { looksLikeScriptUrl, queueAll } from '../sync';
+import { syncNow } from '../useSheetSync';
 import { setWeeklyGoal } from '../progress';
 import { allowNotifications } from '../rest';
 import { useData } from '../store';
@@ -222,6 +225,8 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
           </Card>
         </View>
 
+        <SheetSection />
+
         <Text style={[ui.rowSub, { textAlign: 'center' }]}>
           Lift {Constants.expoConfig?.version ?? '1.0.0'}
           {Constants.platform?.ios?.buildNumber ? ` (${Constants.platform.ios.buildNumber})` : ''}
@@ -229,5 +234,108 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
         </Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** Google Sheet: paste the script's link once; workouts copy over on their own. */
+function SheetSection() {
+  const { data, update } = useData();
+  const sync = data.sync;
+  const [draft, setDraft] = useState(sync.url);
+  const [help, setHelp] = useState(!sync.url);
+  const flush = syncNow;
+  const waiting = sync.pending.length + sync.removed.length;
+  const saved = data.workouts.filter((w) => w.finishedAt != null).length;
+
+  const connect = () => {
+    const url = draft.trim();
+    if (!looksLikeScriptUrl(url)) {
+      haptic.warn();
+      return Alert.alert('That link doesn\'t look right', 'Use the Web app URL from Deploy in your sheet\'s script. It starts with https://script.google.com/macros/s/ and ends in /exec.');
+    }
+    haptic.success();
+    // A new sheet gets everything; the same sheet just keeps going.
+    update((d) => ({ ...d, sync: url === d.sync.url ? d.sync : { ...queueAll(d), url } }));
+    setHelp(false);
+  };
+
+  const status = !sync.url
+    ? 'Off'
+    : sync.lastError
+      ? sync.lastError
+      : waiting
+        ? `Sending ${waiting} workout${waiting === 1 ? '' : 's'}…`
+        : sync.lastSentAt
+          ? `Up to date · last sent ${ago(sync.lastSentAt).toLowerCase()}`
+          : 'Connected';
+
+  return (
+    <View style={{ gap: 8 }}>
+      <SectionLabel>Google Sheet</SectionLabel>
+      <Card style={{ padding: 16, gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Ionicons name="grid-outline" size={22} color={C.green} />
+          <View style={{ flex: 1 }}>
+            <Text style={ui.rowText}>Copy workouts to your sheet</Text>
+            <Text style={[ui.rowSub, sync.lastError ? { color: C.orange } : null]}>{status}</Text>
+          </View>
+        </View>
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          placeholder="https://script.google.com/macros/s/…/exec"
+          placeholderTextColor="#4A5260"
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          style={{ color: C.text, backgroundColor: C.line, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 }}
+        />
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          {draft.trim() !== sync.url ? <Chip label={sync.url ? 'Save link' : 'Connect'} selected onPress={connect} /> : null}
+          {sync.url ? (
+            <Chip
+              selected={false}
+              label={`Send all workouts (${saved})`}
+              onPress={() => {
+                haptic.tap();
+                update((d) => ({ ...d, sync: queueAll(d) }));
+                setTimeout(flush, 300);
+              }}
+            />
+          ) : null}
+          {sync.url && sync.lastError ? <Chip label="Try again" selected={false} onPress={flush} /> : null}
+          {sync.url ? (
+            <Chip
+              selected={false}
+              label="Turn off"
+              onPress={() =>
+                Alert.alert('Stop copying to the sheet?', 'Your sheet keeps what\'s already there.', [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Turn off', style: 'destructive', onPress: () => { setDraft(''); update((d) => ({ ...d, sync: { ...d.sync, url: '', pending: [], removed: [], lastError: null } })); } },
+                ])
+              }
+            />
+          ) : null}
+          <Chip label={help ? 'Hide steps' : 'How to set it up'} selected={false} onPress={() => setHelp(!help)} />
+        </View>
+        {help ? (
+          <View style={{ gap: 6 }}>
+            {[
+              'On a computer, make a new Google Sheet.',
+              'Extensions → Apps Script. Delete what\'s there and paste in LiftSheetSync.gs from the google-sheet folder of the Lift code. Save.',
+              'Deploy → New deployment → type Web app. Execute as: Me. Who has access: Anyone. Deploy, and allow access when Google asks.',
+              'Copy the Web app URL (ends in /exec), send it to your phone, paste it above and tap Connect.',
+            ].map((t, i) => (
+              <Text key={i} style={{ color: C.sub, fontSize: 13, lineHeight: 19 }}>
+                {i + 1}. {t}
+              </Text>
+            ))}
+            <Text style={{ color: C.faint, fontSize: 12, lineHeight: 17 }}>
+              Your workouts go straight from this phone to your sheet. One tab per exercise, newest at the top. Edits and deletes in the app follow along; the sheet never changes the app. Keep the link private.
+            </Text>
+          </View>
+        ) : null}
+      </Card>
+    </View>
   );
 }

@@ -1,8 +1,13 @@
-export type Group = 'push' | 'pull' | 'legs' | 'core' | 'other';
+export type Group = 'push' | 'pull' | 'legs' | 'core' | 'cardio' | 'other';
 
-export type Muscle = 'chest' | 'shoulders' | 'triceps' | 'back' | 'biceps' | 'quads' | 'hamstrings' | 'glutes' | 'calves' | 'abs' | 'other';
+export type Muscle = 'chest' | 'shoulders' | 'triceps' | 'back' | 'biceps' | 'quads' | 'hamstrings' | 'glutes' | 'calves' | 'abs' | 'cardio' | 'other';
 
-export type Equipment = 'barbell' | 'dumbbell' | 'cable' | 'machine' | 'bodyweight' | 'ezbar' | 'other';
+export type Equipment = 'barbell' | 'dumbbell' | 'cable' | 'machine' | 'bodyweight' | 'ezbar' | 'other'
+  // Cardio machines
+  | 'treadmill' | 'bike' | 'elliptical' | 'stairs' | 'rowing' | 'outdoors';
+
+/** What a cardio exercise logs besides time. */
+export type Track = { distance: boolean; level: boolean; calories: boolean };
 
 export type Exercise = {
   id: string;
@@ -14,6 +19,8 @@ export type Exercise = {
   cue: string;
   /** Rest after each set, in seconds. null = use the default from Setup. */
   restSec: number | null;
+  /** Cardio only: which fields it logs besides time. */
+  track?: Track;
 };
 
 export type Routine = {
@@ -26,6 +33,11 @@ export type SetEntry = {
   /** Pounds. */
   weight: number;
   reps: number;
+  /** Cardio rounds: time in seconds, miles, level / incline / floors, calories. Strength sets leave these out. */
+  seconds?: number;
+  miles?: number;
+  level?: number;
+  calories?: number;
   done: boolean;
   /** When ✓ was tapped (ms). */
   doneAt?: number;
@@ -81,8 +93,19 @@ export type Settings = {
 /** Medals earned so far: { [medalId]: { tierIndex, dates: [ISO per tier] } }. Only used to spot new tiers. */
 export type MedalRecord = Record<string, { tierIndex: number; dates: string[] }>;
 
+export type SyncState = {
+  /** The Google Sheet's web app link (from the script's Deploy). Empty = off. */
+  url: string;
+  /** Workouts waiting to be sent (offline, or the sheet was busy). */
+  pending: string[];
+  /** Workouts deleted in the app, waiting to be taken out of the sheet. */
+  removed: string[];
+  lastSentAt: number | null;
+  lastError: string | null;
+};
+
 export type Data = {
-  version: 2;
+  version: 3;
   exercises: Exercise[];
   routines: Routine[];
   /** Finished workouts, newest first. */
@@ -92,4 +115,5 @@ export type Data = {
   rest: Rest | null;
   settings: Settings;
   medalRecord: MedalRecord;
+  sync: SyncState;
 };

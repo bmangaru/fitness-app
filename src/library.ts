@@ -1,5 +1,5 @@
 // The exercise list: your own exercises plus the library you picked from the review sheet.
-import type { Equipment, Exercise, Group, Muscle } from './types';
+import type { Equipment, Exercise, Group, Muscle, Track } from './types';
 
 export const MUSCLES: Record<Muscle, { label: string; group: Group }> = {
   chest: { label: 'Chest', group: 'push' },
@@ -12,17 +12,19 @@ export const MUSCLES: Record<Muscle, { label: string; group: Group }> = {
   glutes: { label: 'Glutes', group: 'legs' },
   calves: { label: 'Calves', group: 'legs' },
   abs: { label: 'Abs', group: 'core' },
+  cardio: { label: 'Cardio', group: 'cardio' },
   other: { label: 'Other', group: 'other' },
 };
 
 /** In the order they show in filters and forms. */
-export const MUSCLE_ORDER: Muscle[] = ['chest', 'shoulders', 'triceps', 'back', 'biceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs', 'other'];
+export const MUSCLE_ORDER: Muscle[] = ['chest', 'shoulders', 'triceps', 'back', 'biceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs', 'cardio', 'other'];
 
 export const GROUP_MUSCLES: { group: Group; muscles: Muscle[] }[] = [
   { group: 'push', muscles: ['chest', 'shoulders', 'triceps'] },
   { group: 'pull', muscles: ['back', 'biceps'] },
   { group: 'legs', muscles: ['quads', 'hamstrings', 'glutes', 'calves'] },
   { group: 'core', muscles: ['abs'] },
+  { group: 'cardio', muscles: ['cardio'] },
   { group: 'other', muscles: ['other'] },
 ];
 
@@ -34,8 +36,36 @@ export const EQUIPMENT: Record<Equipment, string> = {
   bodyweight: 'Bodyweight',
   ezbar: 'EZ Bar',
   other: 'Other',
+  treadmill: 'Treadmill',
+  bike: 'Bike',
+  elliptical: 'Elliptical',
+  stairs: 'Stair Climber',
+  rowing: 'Rowing',
+  outdoors: 'Outdoors',
 };
+/** Equipment for lifting. */
 export const EQUIPMENT_ORDER: Equipment[] = ['barbell', 'dumbbell', 'cable', 'machine', 'bodyweight', 'ezbar', 'other'];
+/** Machines for cardio. */
+export const CARDIO_MACHINES: Equipment[] = ['treadmill', 'bike', 'elliptical', 'stairs', 'rowing', 'outdoors'];
+
+export const isCardio = (e?: Pick<Exercise, 'muscle'> | null) => e?.muscle === 'cardio';
+
+/** What a machine logs besides time, to start with (each can be switched on or off). A stair climber has no distance. */
+export function defaultTrack(machine: Equipment): Track {
+  switch (machine) {
+    case 'stairs':
+      return { distance: false, level: true, calories: true };
+    case 'outdoors':
+      return { distance: true, level: false, calories: false };
+    case 'rowing':
+      return { distance: true, level: false, calories: true };
+    default:
+      return { distance: true, level: true, calories: true };
+  }
+}
+
+/** The label for "level" on each machine. */
+export const levelLabel = (machine?: Equipment) => (machine === 'treadmill' ? 'Incline' : machine === 'stairs' ? 'Floors' : 'Level');
 
 export const groupOf = (e?: Pick<Exercise, 'muscle'>): Group => MUSCLES[e?.muscle ?? 'other']?.group ?? 'other';
 
@@ -43,6 +73,17 @@ export const groupOf = (e?: Pick<Exercise, 'muscle'>): Group => MUSCLES[e?.muscl
 export const exerciseSub = (e: Exercise) => `${MUSCLES[e.muscle]?.label ?? 'Other'} · ${EQUIPMENT[e.equipment] ?? 'Other'}`;
 
 const x = (id: string, name: string, muscle: Muscle, equipment: Equipment, cue = ''): Exercise => ({ id, name, muscle, equipment, cue, restSec: null });
+const cardio = (id: string, name: string, machine: Equipment): Exercise => ({ id, name, muscle: 'cardio', equipment: machine, cue: '', restSec: 0, track: defaultTrack(machine) });
+
+/** Cardio, one per machine. */
+export const CARDIO: Exercise[] = [
+  cardio('treadmill', 'Treadmill', 'treadmill'),
+  cardio('bike', 'Bike', 'bike'),
+  cardio('elliptical', 'Elliptical', 'elliptical'),
+  cardio('stair-climber', 'Stair Climber', 'stairs'),
+  cardio('rowing', 'Rowing Machine', 'rowing'),
+  cardio('run-walk', 'Run / Walk (Outdoors)', 'outdoors'),
+];
 
 /** Your exercises from the Shortcut. Ids stay the same, so their history stays with them. */
 export const YOURS: Exercise[] = [

@@ -7,12 +7,14 @@ import { endLiveRest, readLiveRest } from '../../modules/lift-rest';
 import { isMusicAvailable } from '../../modules/suite-music';
 import ExercisePicker from '../components/ExercisePicker';
 import { MiniPlayer } from '../components/NowPlaying';
+import CardioRounds from '../components/CardioRounds';
 import RestChip from '../components/RestChip';
 import SwipeRow from '../components/SwipeRow';
 import { Button, IconButton, Pill } from '../components/ui';
 import * as haptic from '../haptics';
 import { useNow } from '../hooks';
 import { bestFor, checkSet, clock, counts, dayLabel, fmt, nextSet, nextUp, previousFor, startingSets, stepRest, unfinishedSets } from '../logic';
+import { isCardio } from '../library';
 import { useMusic } from '../music';
 import { bestsFor, setIsPR } from '../progress';
 import { beginRest, endRest, moveRest } from '../rest';
@@ -160,6 +162,23 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     Alert.alert('Check this set', warn.message, buttons);
   };
 
+  /** Cardio rounds: no typo check and no rest timer. */
+  const tickCardio = (ei: number, si: number) => {
+    const set = w.exercises[ei].sets[si];
+    if (set.done) {
+      haptic.tap();
+      return editSet(ei, si, { done: false, doneAt: undefined });
+    }
+    if (!(set.seconds ?? 0)) {
+      haptic.warn();
+      return Alert.alert('Add your time first', 'Type how long you went, for example 20 for 20 minutes, then tap Done.');
+    }
+    const best = bests.get(w.exercises[ei].exerciseId) ?? bestsFor(data.workouts, w.exercises[ei].exerciseId);
+    if (setIsPR({ ...set, done: true }, best)) haptic.success();
+    else haptic.tick();
+    editSet(ei, si, { done: true, doneAt: Date.now() });
+  };
+
   const addSet = (ei: number) => {
     haptic.tap();
     edit((w, d) => ({
@@ -183,7 +202,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     setPicking(false);
     if (!ids.length) return;
     haptic.tap();
-    edit((w, d) => ({ ...w, exercises: [...w.exercises, ...ids.map((id) => ({ exerciseId: id, sets: startingSets(previousFor(d.workouts, id)) }))] }));
+    edit((w, d) => ({ ...w, exercises: [...w.exercises, ...ids.map((id) => ({ exerciseId: id, sets: startingSets(previousFor(d.workouts, id), isCardio(d.exercises.find((e) => e.id === id))) }))] }));
   };
 
   const moveExercise = (ei: number, by: number) => {
@@ -335,7 +354,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                   </Text>
                   {ex?.cue ? <Text style={{ color: C.sub, fontSize: 13 }}>{ex.cue}</Text> : null}
                 </View>
-                <RestChip
+                {isCardio(ex) ? null : <RestChip
                   restSec={restFor(ex)}
                   rest={rest?.exerciseIndex === ei ? rest : null}
                   now={now}
@@ -344,12 +363,28 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                   onStep={(dir) => ex && editExercise(ex.id, { restSec: stepRest(restFor(ex), dir) })}
                   onAdjust={adjustRest}
                   onSkip={stopRest}
-                />
+                />}
                 <Pressable onPress={() => exerciseMenu(ei)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Exercise options">
                   <Ionicons name="ellipsis-horizontal" size={20} color={C.sub} />
                 </Pressable>
               </View>
 
+              {isCardio(ex) ? (
+                <CardioRounds
+                  exercise={ex}
+                  sets={we.sets}
+                  previous={previous}
+                  best={best}
+                  live
+                  keysId={KEYS_ID}
+                  onSet={(si, patch) => editSet(ei, si, patch)}
+                  onDone={(si) => tickCardio(ei, si)}
+                  onAdd={() => addSet(ei)}
+                  onDelete={(si) => deleteSet(ei, si)}
+                  onSwipe={(a) => setScrollOn(!a)}
+                />
+              ) : (
+              <>
               <View style={[st.row, { marginTop: 6 }]}>
                 <Text style={[st.head, { width: 34 }]}>SET</Text>
                 <Text style={[st.head, { flex: 1 }]}>PREVIOUS</Text>
@@ -414,6 +449,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                 <Ionicons name="add" size={18} color={C.text} />
                 <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>Add set</Text>
               </Pressable>
+              </>
+              )}
             </View>
           );
         })}

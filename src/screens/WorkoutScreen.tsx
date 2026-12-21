@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { isMusicAvailable } from '../../modules/suite-music';
 import { MiniPlayer } from '../components/NowPlaying';
 import { Button, Card, Divider, PageHeader, SectionLabel, s as ui } from '../components/ui';
 import { useNow } from '../hooks';
-import { ago, clock, counts, startWorkout } from '../logic';
+import { ago, cardioText, clock, counts, fmt, paceOf, paceText, previousFor, startWorkout } from '../logic';
+import { isCardio, levelLabel } from '../library';
 import { useMusic } from '../music';
 import { monthKeyOf, monthProgress, TIER_LABEL, weekRing, weekStreak } from '../progress';
 import { WeekRingView } from '../components/Progression';
@@ -24,6 +25,7 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
   const now = useNow(1000, !!active);
   const music = useMusic(isMusicAvailable);
   const playlist = data.settings.playlistName;
+  const [preview, setPreview] = useState<string | null>(null);
 
   const start = (name: string, routineId: string | null, exerciseIds: string[]) => {
     if (active) {
@@ -79,8 +81,11 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
                   {i > 0 ? <Divider /> : null}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Start ${r.name}`}
-                    onPress={() => start(r.name, r.id, r.exerciseIds.filter((id) => exName(id)))}
+                    accessibilityLabel={`${r.name}, see exercises`}
+                    onPress={() => {
+                      haptic.tap();
+                      setPreview(r.id);
+                    }}
                     style={[ui.row, { paddingVertical: 14 }]}
                   >
                     <MuscleBadge muscle={first?.muscle ?? 'other'} size={40} />
@@ -91,7 +96,14 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
                       </Text>
                       <Text style={[ui.rowSub, { fontSize: 12 }]}>{last ? `Last done ${ago(last).toLowerCase()}` : 'Not done yet'}</Text>
                     </View>
-                    <Ionicons name="play-circle" size={30} color={C.blue} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Start ${r.name}`}
+                      hitSlop={10}
+                      onPress={() => start(r.name, r.id, r.exerciseIds.filter((id) => exName(id)))}
+                    >
+                      <Ionicons name="play-circle" size={34} color={C.blue} />
+                    </Pressable>
                   </Pressable>
                 </View>
               );
@@ -113,6 +125,18 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
 
         <RecentLine nav={nav} />
       </ScrollView>
+      <RoutinePreview
+        routine={data.routines.find((r) => r.id === preview) ?? null}
+        onClose={() => setPreview(null)}
+        onStart={(r) => {
+          setPreview(null);
+          start(r.name, r.id, r.exerciseIds.filter((id) => exName(id)));
+        }}
+        onEdit={(r) => {
+          setPreview(null);
+          nav.open({ name: 'routine', id: r.id });
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -168,5 +192,71 @@ function ThisWeek({ nav }: { nav: Nav }) {
         <Ionicons name="chevron-forward" size={18} color={C.sub} />
       </Card>
     </Pressable>
+  );
+}
+
+/**
+ * Tapping a routine shows what's in it before you start: each exercise with last time,
+ * when you last did the routine, Start workout and Edit routine.
+ */
+function RoutinePreview({ routine, onClose, onStart, onEdit }: { routine: Routine | null; onClose: () => void; onStart: (r: Routine) => void; onEdit: (r: Routine) => void }) {
+  const { data } = useData();
+  const last = routine ? data.workouts.find((w) => w.routineId === routine.id) : undefined;
+  return (
+    <Modal visible={!!routine} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} accessibilityLabel="Close" />
+      {routine ? (
+        <SafeAreaView edges={['bottom']} style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%' }}>
+          <View style={{ alignItems: 'center', paddingTop: 8 }}>
+            <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: C.line }} />
+          </View>
+          <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }}>{routine.name}</Text>
+              <Text style={{ color: C.sub, fontSize: 13 }}>
+                {routine.exerciseIds.length} exercise{routine.exerciseIds.length === 1 ? '' : 's'} · {last ? `last done ${ago(last.startedAt).toLowerCase()}` : 'not done yet'}
+              </Text>
+            </View>
+            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <Ionicons name="close" size={24} color={C.sub} />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 8 }}>
+            {routine.exerciseIds.map((id, i) => {
+              const ex = data.exercises.find((e) => e.id === id);
+              if (!ex) return null;
+              const prev = previousFor(data.workouts, id).filter(counts);
+              let lastText = 'First time';
+              if (prev.length && isCardio(ex)) {
+                const top = prev[0];
+                const p = paceOf(top);
+                lastText = `${cardioText(top, levelLabel(ex.equipment).toLowerCase())}${p ? ` · ${paceText(p)}` : ''}`;
+              } else if (prev.length) {
+                lastText = prev.map((s) => `${fmt(s.weight)}×${s.reps}`).join('  ·  ');
+              }
+              return (
+                <View key={id}>
+                  {i > 0 ? <Divider /> : null}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}>
+                    <MuscleBadge muscle={ex.muscle} size={34} />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }}>{ex.name}</Text>
+                      <Text style={{ color: C.sub, fontSize: 13 }} numberOfLines={1}>
+                        {prev.length ? `Last time: ${lastText}` : lastText}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+            {!routine.exerciseIds.length ? <Text style={{ color: C.sub, paddingVertical: 12 }}>No exercises yet. Edit the routine to add some.</Text> : null}
+          </ScrollView>
+          <View style={{ padding: 20, paddingTop: 8, gap: 10 }}>
+            <Button label="Start workout" onPress={() => onStart(routine)} />
+            <Button label="Edit routine" kind="secondary" onPress={() => onEdit(routine)} />
+          </View>
+        </SafeAreaView>
+      ) : null}
+    </Modal>
   );
 }

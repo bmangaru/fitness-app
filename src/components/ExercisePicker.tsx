@@ -3,12 +3,12 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { tap } from '../haptics';
-import { EQUIPMENT, exerciseSub, MUSCLE_ORDER, MUSCLES } from '../library';
+import { defaultTrack, EQUIPMENT, exerciseSub, MUSCLE_ORDER, MUSCLES } from '../library';
 import { newId } from '../logic';
 import { useData } from '../store';
 import { C } from '../theme';
-import type { Equipment, Exercise, Muscle } from '../types';
-import ExerciseForm from './ExerciseForm';
+import type { Exercise, Muscle } from '../types';
+import ExerciseForm, { FormValue } from './ExerciseForm';
 import MuscleBadge from './MuscleIcon';
 import { Button, Card, Chip, Divider, SectionLabel, s as ui } from './ui';
 
@@ -33,7 +33,7 @@ export default function ExercisePicker({
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [picked, setPicked] = useState<string[]>([]);
-  const [draft, setDraft] = useState<{ name: string; muscle: Muscle; equipment: Equipment } | null>(null);
+  const [draft, setDraft] = useState<FormValue | null>(null);
 
   const q = query.trim().toLowerCase();
   const yours = useMemo(() => {
@@ -70,13 +70,13 @@ export default function ExercisePicker({
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   };
 
-  const startCreate = () => setDraft({ name: query.trim(), muscle: filter === 'all' ? 'chest' : filter, equipment: 'machine' });
+  const startCreate = () => setDraft(filter === 'cardio' ? { name: query.trim(), muscle: 'cardio', equipment: 'treadmill', track: defaultTrack('treadmill') } : { name: query.trim(), muscle: filter === 'all' ? 'chest' : filter, equipment: 'machine' });
   const create = () => {
     if (!draft) return;
     const name = draft.name.trim();
     if (!name) return Alert.alert('Give it a name', 'For example "Incline Hammer Press".');
     if (data.exercises.some((e) => e.name.toLowerCase() === name.toLowerCase())) return Alert.alert('Already in your list', `You already have "${name}".`);
-    const e: Exercise = { id: newId(), name, muscle: draft.muscle, equipment: draft.equipment, cue: '', restSec: null };
+    const e: Exercise = { id: newId(), name, muscle: draft.muscle, equipment: draft.equipment, cue: '', restSec: draft.muscle === 'cardio' ? 0 : null, ...(draft.muscle === 'cardio' ? { track: draft.track ?? defaultTrack(draft.equipment) } : {}) };
     update((d) => ({ ...d, exercises: [...d.exercises, e] }));
     done([...picked, e.id]);
   };
@@ -112,7 +112,7 @@ export default function ExercisePicker({
         {draft ? (
           <>
             <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, gap: 20 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-              <ExerciseForm name={draft.name} muscle={draft.muscle} equipment={draft.equipment} onChange={(p) => setDraft({ ...draft, ...p })} autoFocus={!draft.name} />
+              <ExerciseForm value={draft} onChange={(p) => setDraft({ ...draft, ...p })} autoFocus={!draft.name} />
             </ScrollView>
             <View style={{ paddingHorizontal: 20, paddingTop: 8 }}>
               <Button label="Create and add" onPress={create} />

@@ -4,7 +4,8 @@ import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { Button, Card, SectionLabel, Stat, TopBar } from '../components/ui';
-import { dayLabel, duration, est1RM, fmt, setVolume, workoutStats } from '../logic';
+import { clock, dayLabel, duration, est1RM, fmt, paceOf, setVolume, workoutStats } from '../logic';
+import { isCardio, levelLabel } from '../library';
 import { workoutPRs } from '../progress';
 import { useData } from '../store';
 import MuscleBadge from '../components/MuscleIcon';
@@ -82,6 +83,28 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
                   </View>
                 ) : null}
               </View>
+              {isCardio(ex) ? (
+                <>
+                  <View style={{ flexDirection: 'row' }}>
+                    {['ROUND', 'TIME', 'MILES', 'PACE', levelLabel(ex?.equipment).toUpperCase(), 'CAL'].map((h, k) => (
+                      <Text key={h} style={{ flex: k === 0 ? 0.8 : k === 3 ? 1.3 : 1, color: C.sub, fontSize: 11, fontWeight: '700', letterSpacing: 0.4, textAlign: k === 0 ? 'left' : 'right' }}>
+                        {h}
+                      </Text>
+                    ))}
+                  </View>
+                  {we.sets.map((s, si) => (
+                    <View key={si} style={{ flexDirection: 'row', paddingVertical: 4 }}>
+                      <Text style={{ flex: 0.8, color: C.text, fontWeight: '700' }}>{si + 1}</Text>
+                      <Text style={{ flex: 1, color: C.text, textAlign: 'right' }}>{clock(s.seconds ?? 0)}</Text>
+                      <Text style={{ flex: 1, color: C.text, textAlign: 'right' }}>{s.miles ? fmt(s.miles) : '—'}</Text>
+                      <Text style={{ flex: 1.3, color: C.sub, textAlign: 'right' }}>{paceOf(s) ? clock(Math.round(paceOf(s) as number)) : '—'}</Text>
+                      <Text style={{ flex: 1, color: C.sub, textAlign: 'right' }}>{s.level ? fmt(s.level) : '—'}</Text>
+                      <Text style={{ flex: 1, color: C.sub, textAlign: 'right' }}>{s.calories ? Math.round(s.calories) : '—'}</Text>
+                    </View>
+                  ))}
+                </>
+              ) : (
+              <>
               <View style={{ flexDirection: 'row' }}>
                 {['SET', 'LBS', 'REPS', 'VOL', '1RM'].map((h, k) => (
                   <Text key={h} style={{ flex: k === 0 ? 0.6 : 1, color: C.sub, fontSize: 12, fontWeight: '700', letterSpacing: 0.6, textAlign: k === 0 ? 'left' : 'right' }}>
@@ -98,6 +121,8 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
                   <Text style={{ flex: 1, color: C.sub, textAlign: 'right' }}>{fmt(est1RM(s))}</Text>
                 </View>
               ))}
+              </>
+              )}
             </Card>
           );
         })}

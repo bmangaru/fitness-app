@@ -102,6 +102,14 @@ function Glyph({ muscle, c }: { muscle: Muscle; c: string }) {
           </G>
         </G>
       );
+    case 'cardio':
+      return (
+        <G>
+          <Path d={TORSO} {...line} />
+          {head}
+          <Path d="M35 34 C35 34 27 29 27 24.5 C27 22 29 20.5 31 20.5 C32.5 20.5 34 21.5 35 23 C36 21.5 37.5 20.5 39 20.5 C41 20.5 43 22 43 24.5 C43 29 35 34 35 34 Z" fill={c} />
+        </G>
+      );
     default:
       return (
         <G>

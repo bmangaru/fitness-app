@@ -28,5 +28,6 @@ export const GROUPS: Record<Group, { label: string; icon: string; color: string;
   pull: { label: 'Pull', icon: 'arrow-down-circle-outline', color: C.red, deep: C.redDeep },
   legs: { label: 'Legs', icon: 'walk-outline', color: C.orange, deep: C.orangeDeep },
   core: { label: 'Core', icon: 'body-outline', color: C.purple, deep: C.purpleDeep },
+  cardio: { label: 'Cardio', icon: 'heart-outline', color: C.green, deep: C.greenDeep },
   other: { label: 'Other', icon: 'barbell-outline', color: C.faint, deep: C.line },
 };
