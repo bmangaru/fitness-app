@@ -17,6 +17,7 @@
       },
       "entitlements": {
         "com.apple.security.application-groups": [
+          "group.com.brianmangaru.music",
           "group.com.brianmangaru.music"
         ]
       },
@@ -32,6 +33,15 @@
     "runtimeVersion": {
       "policy": "appVersion"
     },
-    "owner": "bsmangaru"
+    "owner": "bsmangaru",
+    "extra": {
+      "eas": {
+        "projectId": "2ec0ff55-48f7-4e54-bcd6-1d5eb521df3e"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2ec0ff55-48f7-4e54-bcd6-1d5eb521df3e"
+    },
+    "android": {}
   }
 }
