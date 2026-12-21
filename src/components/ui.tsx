@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { tap } from '../haptics';
 import { C, GROUPS } from '../theme';
 import type { Group } from '../types';
 
@@ -68,7 +69,10 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      onPress={onPress}
+      onPress={() => {
+        tap();
+        onPress();
+      }}
       style={[s.chip, selected && { backgroundColor: C.blue }]}
     >
       <Text style={[s.chipText, selected && { color: C.bg }]}>{label}</Text>

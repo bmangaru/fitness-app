@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { endLiveRest, startLiveRest, updateLiveRest } from '../modules/lift-rest';
 
 // The rest timer's "time's up" alert. It's scheduled on the phone when you tick a set, so it
 // comes even with the screen locked or another app open, and is replaced by the next one.
@@ -29,14 +30,14 @@ export async function allowNotifications() {
   }
 }
 
-export async function scheduleRestEnd(seconds: number, exerciseName: string, nextSet: number) {
+async function scheduleRestEnd(seconds: number, body: string) {
   await cancelRestEnd();
   if (seconds < 1) return;
   try {
     if (!(await allowNotifications())) return;
     await Notifications.scheduleNotificationAsync({
       identifier: REST_ID,
-      content: { title: 'Rest over', body: `${exerciseName} · Set ${nextSet} is up`, sound: 'default' },
+      content: { title: 'Rest over', body, sound: 'default' },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.round(seconds), repeats: false },
     });
   } catch {
@@ -44,10 +45,35 @@ export async function scheduleRestEnd(seconds: number, exerciseName: string, nex
   }
 }
 
-export async function cancelRestEnd() {
+async function cancelRestEnd() {
   try {
     await Notifications.cancelScheduledNotificationAsync(REST_ID);
   } catch {
     // Nothing scheduled.
   }
+}
+
+// ---------------- One rest, three places: the app, the alert, the Lock Screen card ----------------
+
+export type RestInfo = { title: string; subtitle: string; body: string };
+
+let lastBody = 'Time for your next set';
+
+/** Starts a rest: schedules "Rest over" and shows the Lock Screen countdown. */
+export function beginRest(endsAt: number, totalSec: number, info: RestInfo) {
+  lastBody = info.body;
+  scheduleRestEnd((endsAt - Date.now()) / 1000, info.body);
+  startLiveRest(info.title, info.subtitle, info.body, endsAt, totalSec);
+}
+
+/** The rest got longer or shorter (‹ › in the app). */
+export function moveRest(endsAt: number, totalSec: number) {
+  scheduleRestEnd((endsAt - Date.now()) / 1000, lastBody);
+  updateLiveRest(endsAt, totalSec);
+}
+
+/** Rest skipped, over, or the workout ended: no alert, no card. */
+export function endRest() {
+  cancelRestEnd();
+  endLiveRest();
 }

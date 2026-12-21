@@ -9,6 +9,7 @@ import { Button, Card, Divider, GroupBadge, PageHeader, SectionLabel, s as ui } 
 import { useNow } from '../hooks';
 import { ago, clock, counts, startWorkout } from '../logic';
 import { useMusic } from '../music';
+import * as haptic from '../haptics';
 import { allowNotifications } from '../rest';
 import { useData } from '../store';
 import { C } from '../theme';
@@ -29,6 +30,7 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
       ]);
       return;
     }
+    haptic.tap();
     allowNotifications(); // asked once, the first time, for the rest timer alerts
     update((d) => ({ ...d, active: startWorkout(d, name, routineId, exerciseIds), rest: null }));
     nav.open({ name: 'active' });

@@ -69,3 +69,33 @@ test('Clock formatting', () => {
   assert.equal(clock(65), '1:05');
   assert.equal(clock(3729), '1:02:09');
 });
+
+test('Rest stepper moves in 30 s steps, 0:30 to 5:00, and Off below', async () => {
+  const { stepRest } = await import('../src/logic.ts');
+  assert.equal(stepRest(120, 1), 150);
+  assert.equal(stepRest(120, -1), 90);
+  assert.equal(stepRest(30, -1), 0);
+  assert.equal(stepRest(0, -1), 0);
+  assert.equal(stepRest(0, 1), 30);
+  assert.equal(stepRest(300, 1), 300);
+  assert.equal(stepRest(45, 1), 60);
+  assert.equal(stepRest(45, -1), 30);
+});
+
+test('Next up names the next set, then the next exercise', async () => {
+  const { nextUp } = await import('../src/logic.ts');
+  const wk: Workout = {
+    id: 'x', name: 'Push', routineId: null, startedAt: 0, finishedAt: null, note: '',
+    exercises: [
+      { exerciseId: 'bench', sets: [{ weight: 50, reps: 8, done: true }, { weight: 50, reps: 8, done: false }] },
+      { exerciseId: 'lateral', sets: [{ weight: 5, reps: 10, done: false }] },
+    ],
+  };
+  const names = (id: string) => ({ bench: 'Bench Press', lateral: 'Lateral Raises' })[id] ?? id;
+  assert.equal(nextUp(wk, 0, 0, names).subtitle, 'Set 2 next');
+  assert.equal(nextUp(wk, 0, 0, names).body, 'Bench Press · Set 2 is up');
+  wk.exercises[0].sets[1].done = true;
+  assert.equal(nextUp(wk, 0, 1, names).subtitle, 'Next up: Lateral Raises');
+  wk.exercises[1].sets[0].done = true;
+  assert.equal(nextUp(wk, 1, 0, names).subtitle, 'Last set done');
+});

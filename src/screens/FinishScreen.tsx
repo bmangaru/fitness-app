@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { Button, Card, Divider, GroupBadge, SectionLabel, Stat, TopBar, s as ui } from '../components/ui';
 import { duration, est1RM, finishWorkout, fmt, workoutStats } from '../logic';
-import { cancelRestEnd } from '../rest';
+import * as haptic from '../haptics';
+import { endRest } from '../rest';
 import { useData } from '../store';
 import { C } from '../theme';
 
@@ -20,10 +21,29 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
 
   const save = () => {
     const final = { ...preview, note: note.trim() };
-    cancelRestEnd();
+    haptic.success();
+    endRest();
     update((d) => ({ ...d, workouts: [final, ...d.workouts], active: null, rest: null }));
     nav.home('history');
     nav.open({ name: 'workout', id: final.id });
+  };
+
+  // For test runs: nothing is saved, nothing shows in History or Progress.
+  const discard = () => {
+    haptic.warn();
+    Alert.alert('Discard this workout?', 'Nothing from it will be saved.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          haptic.thud();
+          endRest();
+          update((d) => ({ ...d, active: null, rest: null }));
+          nav.home('workout');
+        },
+      },
+    ]);
   };
 
   return (
@@ -80,6 +100,9 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
 
         <Button label="Save workout" kind="go" onPress={save} />
         <Button label="Keep going" kind="secondary" onPress={() => nav.back()} />
+        <Pressable onPress={discard} accessibilityRole="button" style={{ alignItems: 'center', paddingVertical: 12 }}>
+          <Text style={{ color: C.red, fontSize: 16, fontWeight: '600' }}>Discard workout</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );

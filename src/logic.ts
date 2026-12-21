@@ -203,3 +203,28 @@ export function byMonth(workouts: Workout[]) {
   }
   return out;
 }
+
+// ---------------- Rest ----------------
+
+/** What comes after the set just ticked, for the Lock Screen card and the "Rest over" alert. */
+export function nextUp(w: Workout, ei: number, si: number, nameOf: (id: string) => string) {
+  const ex = w.exercises[ei];
+  const name = nameOf(ex.exerciseId);
+  const next = ex.sets.findIndex((s, j) => j > si && !s.done);
+  if (next >= 0) return { title: name, subtitle: `Set ${next + 1} next`, body: `${name} · Set ${next + 1} is up` };
+  const after = w.exercises.findIndex((e, j) => j > ei && e.sets.some((s) => !s.done));
+  if (after >= 0) {
+    const n = nameOf(w.exercises[after].exerciseId);
+    return { title: name, subtitle: `Next up: ${n}`, body: `Next up: ${n}` };
+  }
+  return { title: name, subtitle: 'Last set done', body: 'Last set done. Finish when you’re ready.' };
+}
+
+export const REST_MAX = 300;
+
+/** The ‹ › stepper for an exercise's rest: 30-second steps from 0:30 to 5:00, and Off (0) below 0:30. */
+export function stepRest(sec: number, dir: 1 | -1) {
+  if (dir > 0) return sec <= 0 ? 30 : Math.min(REST_MAX, Math.floor(sec / 30) * 30 + 30);
+  if (sec <= 30) return 0;
+  return Math.ceil(sec / 30) * 30 - 30;
+}

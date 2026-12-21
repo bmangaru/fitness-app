@@ -7,8 +7,8 @@ import { C } from '../theme';
 export type Tab = 'workout' | 'history' | 'progress';
 
 const TABS: { key: Tab; label: string; icon: string; iconOn: string }[] = [
-  { key: 'workout', label: 'Workout', icon: 'barbell-outline', iconOn: 'barbell' },
   { key: 'history', label: 'History', icon: 'calendar-outline', iconOn: 'calendar' },
+  { key: 'workout', label: 'Workout', icon: 'barbell-outline', iconOn: 'barbell' },
   { key: 'progress', label: 'Progress', icon: 'stats-chart-outline', iconOn: 'stats-chart' },
 ];
 
