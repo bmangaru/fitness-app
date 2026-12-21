@@ -9,15 +9,16 @@
     "backgroundColor": "#0E1116",
     "ios": {
       "bundleIdentifier": "com.brianmangaru.lift",
+      "appleTeamId": "YOUR_TEAM_ID",
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppleMusicUsageDescription": "Lift plays your music playlist while you work out.",
-        "NSPhotoLibraryUsageDescription": "Lift doesn't use your photos. This is required by a system library the app includes."
+        "NSPhotoLibraryUsageDescription": "Lift doesn't use your photos. This is required by a system library the app includes.",
+        "NSSupportsLiveActivities": true
       },
       "entitlements": {
         "com.apple.security.application-groups": [
-          "group.com.brianmangaru.music",
           "group.com.brianmangaru.music"
         ]
       },
@@ -28,7 +29,8 @@
       }
     },
     "plugins": [
-      "expo-notifications"
+      "expo-notifications",
+      "@bacons/apple-targets"
     ],
     "runtimeVersion": {
       "policy": "appVersion"
