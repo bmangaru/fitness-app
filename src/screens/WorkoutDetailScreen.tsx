@@ -1,10 +1,13 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
-import { Button, Card, GroupBadge, SectionLabel, Stat, TopBar } from '../components/ui';
+import { Button, Card, SectionLabel, Stat, TopBar } from '../components/ui';
 import { dayLabel, duration, est1RM, fmt, setVolume, workoutStats } from '../logic';
+import { workoutPRs } from '../progress';
 import { useData } from '../store';
+import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
 
 export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav }) {
@@ -19,6 +22,7 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
     );
   }
   const stats = workoutStats(w);
+  const prs = workoutPRs(w, data.workouts);
   const time = new Date(w.startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   const editNote = () =>
@@ -47,7 +51,7 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
         <Pressable onPress={rename} accessibilityRole="button" accessibilityLabel="Rename workout">
           <Text style={{ color: C.text, fontSize: 30, fontWeight: '700' }}>{w.name}</Text>
           <Text style={{ color: C.sub, fontSize: 14 }}>
-            {dayLabel(w.startedAt)} · {time}
+            {dayLabel(w.startedAt)}{w.manual ? ' · added afterwards' : ` · ${time}`}
           </Text>
         </Pressable>
 
@@ -69,8 +73,14 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
           return (
             <Card key={we.exerciseId + i} style={{ padding: 14, gap: 6 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 }}>
-                <GroupBadge group={ex?.group ?? 'other'} />
+                <MuscleBadge muscle={ex?.muscle ?? 'other'} />
                 <Text style={{ color: C.text, fontSize: 17, fontWeight: '700', flex: 1 }}>{ex?.name ?? 'Deleted exercise'}</Text>
+                {prs.some((p) => p.exerciseId === we.exerciseId) ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Ionicons name="trophy" size={14} color="#E0AE45" />
+                    <Text style={{ color: '#E0AE45', fontSize: 12, fontWeight: '800' }}>PR</Text>
+                  </View>
+                ) : null}
               </View>
               <View style={{ flexDirection: 'row' }}>
                 {['SET', 'LBS', 'REPS', 'VOL', '1RM'].map((h, k) => (

@@ -206,16 +206,27 @@ export function byMonth(workouts: Workout[]) {
 
 // ---------------- Rest ----------------
 
-/** What comes after the set just ticked, for the Lock Screen card and the "Rest over" alert. */
-export function nextUp(w: Workout, ei: number, si: number, nameOf: (id: string) => string) {
+/**
+ * What comes after the set just ticked, for the Lock Screen card and the "Rest over" alert,
+ * with what you did last time for that set ("Set 3 next · last time 50 × 6").
+ */
+export function nextUp(w: Workout, ei: number, si: number, nameOf: (id: string) => string, previousOf: (id: string) => SetEntry[] = () => []) {
   const ex = w.exercises[ei];
   const name = nameOf(ex.exerciseId);
+  const last = (id: string, setIndex: number) => {
+    const prev = previousOf(id);
+    if (!prev.length) return 'first time';
+    const p = prev[Math.min(setIndex, prev.length - 1)];
+    return `last time ${fmt(p.weight)} × ${p.reps}`;
+  };
   const next = ex.sets.findIndex((s, j) => j > si && !s.done);
-  if (next >= 0) return { title: name, subtitle: `Set ${next + 1} next`, body: `${name} · Set ${next + 1} is up` };
+  if (next >= 0) return { title: name, subtitle: `Set ${next + 1} next · ${last(ex.exerciseId, next)}`, body: `${name} · Set ${next + 1} is up` };
   const after = w.exercises.findIndex((e, j) => j > ei && e.sets.some((s) => !s.done));
   if (after >= 0) {
-    const n = nameOf(w.exercises[after].exerciseId);
-    return { title: name, subtitle: `Next up: ${n}`, body: `Next up: ${n}` };
+    const other = w.exercises[after];
+    const n = nameOf(other.exerciseId);
+    const first = other.sets.findIndex((s) => !s.done);
+    return { title: name, subtitle: `Next up: ${n} · ${last(other.exerciseId, first)}`, body: `Next up: ${n}` };
   }
   return { title: name, subtitle: 'Last set done', body: 'Last set done. Finish when you’re ready.' };
 }

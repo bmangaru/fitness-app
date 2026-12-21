@@ -1,42 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { Data, Exercise, Routine } from './types';
+import { freshData, migrate } from './migrate';
+import type { Data } from './types';
 
 const KEY = 'lift.data.v1';
 
-// Starting list, copied from your Shortcut's Push / Pull / Legs menu. All editable in Setup.
-const ex = (id: string, name: string, group: Exercise['group'], cue = ''): Exercise => ({ id, name, group, cue, restSec: null });
-
-const EXERCISES: Exercise[] = [
-  ex('bench', 'Bench Press', 'push'),
-  ex('lateral', 'Lateral Raises', 'push'),
-  ex('tricep', 'Tricep Extension', 'push'),
-  ex('pulldown', 'Lat Pulldown', 'pull'),
-  ex('rows', 'Rows', 'pull', 'Push hips back · Seat one down from top'),
-  ex('bicep', 'Bicep Curls', 'pull'),
-  ex('hammer', 'Hammer Curls', 'pull'),
-  ex('legpress', 'Leg Press', 'legs'),
-  ex('rdl', 'RDL', 'legs'),
-  ex('quad', 'Quad Extensions', 'legs', 'Back support: 6'),
-  ex('hamstring', 'Hamstring Curl', 'legs'),
-];
-
-const ROUTINES: Routine[] = [
-  { id: 'push', name: 'Push', exerciseIds: ['bench', 'lateral', 'tricep'] },
-  { id: 'pull', name: 'Pull', exerciseIds: ['pulldown', 'rows', 'bicep', 'hammer'] },
-  { id: 'legs', name: 'Legs', exerciseIds: ['legpress', 'rdl', 'quad', 'hamstring'] },
-];
-
-export const DEFAULTS: Data = {
-  version: 1,
-  exercises: EXERCISES,
-  routines: ROUTINES,
-  workouts: [],
-  active: null,
-  rest: null,
-  settings: { restSec: 120, playlistName: 'Lofi' },
-};
+export const DEFAULTS: Data = freshData();
 
 type Ctx = {
   data: Data;
@@ -68,8 +38,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       .then((raw) => {
         if (!raw) return;
         try {
-          const saved = JSON.parse(raw);
-          setData({ ...DEFAULTS, ...saved, settings: { ...DEFAULTS.settings, ...saved.settings } });
+          setData(migrate(JSON.parse(raw)));
         } catch {
           // Corrupt data: keep the defaults.
         }

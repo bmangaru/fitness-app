@@ -2,8 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import { tap } from '../haptics';
-import { C, GROUPS } from '../theme';
-import type { Group } from '../types';
+import { C } from '../theme';
 
 export function SectionLabel({ children }: { children: React.ReactNode }) {
   return <Text style={s.section}>{children}</Text>;
@@ -15,24 +14,6 @@ export function Card({ children, style }: { children: React.ReactNode; style?: V
 
 export function Divider() {
   return <View style={s.divider} />;
-}
-
-export function GroupBadge({ group, size = 32 }: { group: Group; size?: number }) {
-  const g = GROUPS[group] ?? GROUPS.other;
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size * 0.29,
-        backgroundColor: g.deep,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Ionicons name={g.icon as any} size={size * 0.55} color={g.color} />
-    </View>
-  );
 }
 
 /** Large bold page title with the round gear (Setup) on the right, like Commute. */

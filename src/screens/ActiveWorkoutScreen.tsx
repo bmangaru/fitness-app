@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, InputAccessoryView, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
@@ -9,13 +9,15 @@ import ExercisePicker from '../components/ExercisePicker';
 import { MiniPlayer } from '../components/NowPlaying';
 import RestChip from '../components/RestChip';
 import SwipeRow from '../components/SwipeRow';
-import { Button, GroupBadge, IconButton, Pill } from '../components/ui';
+import { Button, IconButton, Pill } from '../components/ui';
 import * as haptic from '../haptics';
 import { useNow } from '../hooks';
 import { bestFor, checkSet, clock, counts, dayLabel, fmt, nextSet, nextUp, previousFor, startingSets, stepRest, unfinishedSets } from '../logic';
 import { useMusic } from '../music';
+import { bestsFor, setIsPR } from '../progress';
 import { beginRest, endRest, moveRest } from '../rest';
 import { useData } from '../store';
+import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
 import type { Data, Exercise, Rest, SetEntry, Workout } from '../types';
 
@@ -61,6 +63,14 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
 
   const closeChip = useCallback((o: boolean) => !o && setOpenChip(null), []);
 
+  // Your bests per exercise, worked out once per change to History (not on every clock tick).
+  const exerciseIds = (w?.exercises ?? []).map((e) => e.exerciseId).join(',');
+  const bests = useMemo(() => {
+    const m = new Map<string, ReturnType<typeof bestsFor>>();
+    for (const id of exerciseIds.split(',').filter(Boolean)) m.set(id, bestsFor(data.workouts, id));
+    return m;
+  }, [data.workouts, exerciseIds]);
+
   if (!w) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, padding: 20, gap: 16 }}>
@@ -95,7 +105,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     const r: Rest = { exerciseIndex: ei, setIndex: si, endsAt: Date.now() + sec * 1000, totalSec: sec };
     lastLocal.current = Date.now();
     update((d) => ({ ...d, rest: r }));
-    beginRest(r.endsAt, sec, nextUp(after, ei, si, nameOf));
+    beginRest(r.endsAt, sec, nextUp(after, ei, si, nameOf, (id) => previousFor(data.workouts, id)));
   };
 
   function stopRest() {
@@ -130,7 +140,9 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       return;
     }
     const markDone = (s: SetEntry) => {
-      haptic.tick();
+      // A new personal record gets a bigger buzz than an ordinary tick.
+      if (setIsPR({ ...s, done: true }, bests.get(w.exercises[ei].exerciseId) ?? bestsFor(data.workouts, w.exercises[ei].exerciseId))) haptic.success();
+      else haptic.tick();
       const after: Workout = {
         ...w,
         exercises: w.exercises.map((ex, i) => (i !== ei ? ex : { ...ex, sets: ex.sets.map((x, j) => (j === si ? { ...x, ...s, done: true } : x)) })),
@@ -312,10 +324,11 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         {w.exercises.map((we, ei) => {
           const ex = exerciseOf(we.exerciseId);
           const previous = previousFor(data.workouts, we.exerciseId);
+          const best = bests.get(we.exerciseId) ?? bestsFor(data.workouts, we.exerciseId);
           return (
             <View key={`${we.exerciseId}-${ei}`} style={st.card} onLayout={(e) => (cardY.current[ei] = e.nativeEvent.layout.y)}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <GroupBadge group={ex?.group ?? 'other'} />
+                <MuscleBadge muscle={ex?.muscle ?? 'other'} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }} numberOfLines={1}>
                     {ex?.name ?? 'Deleted exercise'}
@@ -352,7 +365,10 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                 return (
                   <SwipeRow key={si} onDelete={() => deleteSet(ei, si)} onSwipe={(a) => setScrollOn(!a)}>
                     <View style={[st.row, st.setRow, s.done && { backgroundColor: C.greenDeep }]}>
-                      <Text style={{ width: 34, color: C.text, fontSize: 15, fontWeight: '700' }}>{si + 1}</Text>
+                      <View style={{ width: 34 }}>
+                        <Text style={{ color: C.text, fontSize: 15, fontWeight: '700' }}>{si + 1}</Text>
+                        {setIsPR(s, best) ? <Text style={st.pr} accessibilityLabel="Personal record">PR</Text> : null}
+                      </View>
                       <Text style={{ flex: 1, color: '#6B7482', fontSize: 14 }} numberOfLines={1}>
                         {p ? `${fmt(p.weight)} × ${p.reps}` : '—'}
                       </Text>
@@ -520,6 +536,7 @@ const st = StyleSheet.create({
   },
   check: { width: 30, height: 30, borderRadius: 9, borderWidth: 1.5, borderColor: '#3A424E', alignItems: 'center', justifyContent: 'center' },
   addSet: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, borderRadius: 12, backgroundColor: C.line, marginTop: 8 },
+  pr: { color: '#0E1116', backgroundColor: '#E0AE45', fontSize: 9, fontWeight: '900', borderRadius: 4, paddingHorizontal: 3, alignSelf: 'flex-start', overflow: 'hidden', marginTop: 1 },
   keysBar: { flexDirection: 'row', alignItems: 'center', height: 46, paddingHorizontal: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#2A313B' },
   keysArrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

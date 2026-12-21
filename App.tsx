@@ -1,18 +1,22 @@
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useState } from 'react';
-import { View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import TabBar, { Tab, useTabBarHeight } from './src/components/TabBar';
 import ActiveWorkoutScreen from './src/screens/ActiveWorkoutScreen';
 import ExerciseEditor from './src/screens/ExerciseEditor';
 import FinishScreen from './src/screens/FinishScreen';
 import HistoryScreen from './src/screens/HistoryScreen';
+import MedalsScreen from './src/screens/MedalsScreen';
+import PastWorkoutScreen from './src/screens/PastWorkoutScreen';
 import MusicScreen from './src/screens/MusicScreen';
 import ProgressScreen from './src/screens/ProgressScreen';
 import RoutineEditor from './src/screens/RoutineEditor';
 import SetupScreen from './src/screens/SetupScreen';
 import WorkoutDetailScreen from './src/screens/WorkoutDetailScreen';
 import WorkoutScreen from './src/screens/WorkoutScreen';
+import { allMedalProgress, diffMedals } from './src/progress';
+import { scheduleAlerts } from './src/reminders';
 import { DataProvider, useData } from './src/store';
 import { C } from './src/theme';
 import UpdateGate from './src/UpdateGate';
@@ -25,7 +29,9 @@ export type Page =
   | { name: 'setup' }
   | { name: 'exercise'; id: string | null }
   | { name: 'routine'; id: string | null }
-  | { name: 'music' };
+  | { name: 'music' }
+  | { name: 'medals' }
+  | { name: 'addPast' };
 
 export type Nav = {
   open: (p: Page) => void;
@@ -37,7 +43,7 @@ export type Nav = {
 };
 
 function Router() {
-  const { ready } = useData();
+  const { ready, data, update } = useData();
   const [tab, setTab] = useState<Tab>('workout');
   const [pages, setPages] = useState<Page[]>([]);
   const tabBarHeight = useTabBarHeight();
@@ -51,6 +57,27 @@ function Router() {
     }, []),
     replace: useCallback((p: Page) => setPages((s) => [...s.slice(0, -1), p]), []),
   };
+
+  // Alerts are planned again whenever workouts or settings change, and when the app opens.
+  useEffect(() => {
+    if (!ready) return;
+    const id = setTimeout(() => scheduleAlerts(data), 1500);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, data.workouts, data.settings]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && ready && scheduleAlerts(data));
+    return () => sub.remove();
+  }, [ready, data]);
+
+  // A deleted workout can take a medal tier away: the record steps back quietly, so earning it
+  // again celebrates again. New tiers are only celebrated where a workout is saved.
+  useEffect(() => {
+    if (!ready) return;
+    const { record, changed, newlyEarned } = diffMedals(allMedalProgress(data.workouts, data.settings), data.medalRecord);
+    if (changed && !newlyEarned.length) update((d) => ({ ...d, medalRecord: record }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, data.workouts]);
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
@@ -71,6 +98,10 @@ function Router() {
         return <RoutineEditor key={page.id ?? 'new'} id={page.id} nav={nav} />;
       case 'music':
         return <MusicScreen nav={nav} />;
+      case 'medals':
+        return <MedalsScreen nav={nav} />;
+      case 'addPast':
+        return <PastWorkoutScreen nav={nav} />;
     }
   }
 

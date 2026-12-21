@@ -1,31 +1,68 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
-import { Button, Card, Divider, GroupBadge, SectionLabel, Stat, TopBar, s as ui } from '../components/ui';
-import { duration, est1RM, finishWorkout, fmt, workoutStats } from '../logic';
+import MedalPopup from '../components/MedalPopup';
+import MuscleBadge from '../components/MuscleIcon';
+import { NextMedalRow, WeekRingView } from '../components/Progression';
+import { Button, Card, Divider, SectionLabel, Stat, TopBar, s as ui } from '../components/ui';
 import * as haptic from '../haptics';
+import { duration, est1RM, finishWorkout, fmt, workoutStats } from '../logic';
+import { addWorkout, Earned, PR, previewWorkout } from '../progress';
 import { endRest } from '../rest';
 import { useData } from '../store';
 import { C } from '../theme';
 
-/** The summary after Finish: what you did, today's note, then Save. */
+const GOLD = '#E0AE45';
+
+export function prText(pr: PR) {
+  if (pr.kind === 'weight' && pr.set) return `${fmt(pr.set.weight)} lb × ${pr.set.reps} · heaviest yet`;
+  if (pr.kind === '1rm' && pr.set) return `${fmt(pr.set.weight)} lb × ${pr.set.reps} · best est. 1RM, ${fmt(pr.value)} lb`;
+  return `${fmt(pr.value)} lb in total · most volume yet`;
+}
+
+/** The summary after Finish: what you did, records, the week, Next medals, today's note, then Save. */
 export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished: 'complete' | 'discard' }) {
   const { data, update } = useData();
   const [note, setNote] = useState(data.active?.note ?? '');
+  const [seeAll, setSeeAll] = useState(false);
+  const [celebrate, setCelebrate] = useState<{ medals: Earned[]; id: string } | null>(null);
   // The finish time is fixed when this page opens.
   const preview = useMemo(() => (data.active ? finishWorkout(data.active, unfinished) : null), [unfinished]); // eslint-disable-line react-hooks/exhaustive-deps
+  const what = useMemo(() => (preview ? previewWorkout(data.workouts, data.settings, preview) : null), [preview]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!preview) return null;
+  const goToWorkout = (id: string) => {
+    nav.home('history');
+    nav.open({ name: 'workout', id });
+  };
+
+  if (celebrate) {
+    return (
+      <View style={{ flex: 1, backgroundColor: C.bg }}>
+        <MedalPopup
+          medals={celebrate.medals}
+          onClose={() => goToWorkout(celebrate.id)}
+          onSeeMedals={() => {
+            nav.home('history');
+            nav.open({ name: 'medals' });
+          }}
+        />
+      </View>
+    );
+  }
+  if (!preview || !what) return null;
   const stats = workoutStats(preview);
+  const nameOf = (id: string) => data.exercises.find((e) => e.id === id)?.name ?? 'Exercise';
 
   const save = () => {
     const final = { ...preview, note: note.trim() };
     haptic.success();
     endRest();
-    update((d) => ({ ...d, workouts: [final, ...d.workouts], active: null, rest: null }));
-    nav.home('history');
-    nav.open({ name: 'workout', id: final.id });
+    const r = addWorkout({ ...data, active: null, rest: null }, final);
+    update(() => r.data);
+    if (r.newlyEarned.length) setCelebrate({ medals: r.newlyEarned, id: final.id });
+    else goToWorkout(final.id);
   };
 
   // For test runs: nothing is saved, nothing shows in History or Progress.
@@ -46,6 +83,9 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
     ]);
   };
 
+  const ring = what.ring;
+  const rows = seeAll ? what.all : what.next;
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top', 'bottom']}>
       <TopBar onBack={() => nav.back()} title="Workout done" />
@@ -61,6 +101,61 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
           <Stat value={`${fmt(stats.volume)} lb`} label="Volume" color={C.green} />
         </Card>
 
+        {what.prs.length ? (
+          <View style={{ gap: 8 }}>
+            <SectionLabel>
+              {what.prs.length} new personal record{what.prs.length > 1 ? 's' : ''}
+            </SectionLabel>
+            <Card>
+              {what.prs.map((pr, i) => (
+                <View key={pr.exerciseId}>
+                  {i > 0 ? <Divider /> : null}
+                  <View style={ui.row}>
+                    <Ionicons name="trophy" size={22} color={GOLD} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={ui.rowText}>{nameOf(pr.exerciseId)}</Text>
+                      <Text style={ui.rowSub}>{prText(pr)}</Text>
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </Card>
+          </View>
+        ) : null}
+
+        <Card style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+            <WeekRingView pct={ring.pct} size={64} stroke={8} />
+            <Text style={{ position: 'absolute', color: C.text, fontSize: 15, fontWeight: '800' }}>
+              {ring.done}/{ring.goal}
+            </Text>
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: C.text, fontSize: 16, fontWeight: '700' }}>
+              {ring.closed && !what.ringBefore.closed ? 'Weekly goal met!' : ring.closed ? `${ring.times >= 1.1 ? `${ring.times.toFixed(1)}×` : 'Goal met'} this week` : `${ring.left} more this week`}
+            </Text>
+            <Text style={ui.rowSub}>
+              {ring.done} of {ring.goal} workouts this week
+            </Text>
+          </View>
+        </Card>
+
+        {rows.length ? (
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <SectionLabel>{seeAll ? 'All medals' : 'Next medals'}</SectionLabel>
+              <Pressable onPress={() => setSeeAll(!seeAll)} hitSlop={8}>
+                <Text style={{ color: C.blue, fontSize: 14, fontWeight: '600', marginRight: 4 }}>{seeAll ? 'Show less' : 'See all'}</Text>
+              </Pressable>
+            </View>
+            <Card style={{ padding: 16, gap: 16 }}>
+              {rows.map((r) => (
+                <NextMedalRow key={r.id} row={r} />
+              ))}
+            </Card>
+          </View>
+        ) : null}
+
         <View style={{ gap: 8 }}>
           <SectionLabel>Exercises</SectionLabel>
           <Card>
@@ -71,7 +166,7 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
                 <View key={we.exerciseId + i}>
                   {i > 0 ? <Divider /> : null}
                   <View style={ui.row}>
-                    <GroupBadge group={ex?.group ?? 'other'} />
+                    <MuscleBadge muscle={ex?.muscle ?? 'other'} />
                     <View style={{ flex: 1 }}>
                       <Text style={ui.rowText}>{ex?.name ?? 'Exercise'}</Text>
                       <Text style={ui.rowSub}>{we.sets.map((s) => `${fmt(s.weight)}×${s.reps}`).join('  ·  ')}</Text>

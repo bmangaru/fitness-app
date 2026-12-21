@@ -4,9 +4,10 @@ import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import ExercisePicker from '../components/ExercisePicker';
-import { Button, Card, Divider, Field, GroupBadge, SectionLabel, TopBar, s as ui } from '../components/ui';
+import { Button, Card, Divider, Field, SectionLabel, TopBar, s as ui } from '../components/ui';
 import { newId } from '../logic';
 import { useData } from '../store';
+import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
 import type { Routine } from '../types';
 
@@ -61,7 +62,7 @@ export default function RoutineEditor({ id, nav }: { id: string | null; nav: Nav
                 <View key={eid}>
                   {i > 0 ? <Divider /> : null}
                   <View style={ui.row}>
-                    <GroupBadge group={e.group} />
+                    <MuscleBadge muscle={e.muscle} />
                     <Text style={[ui.rowText, { flex: 1 }]}>{e.name}</Text>
                     <Pressable onPress={() => move(i, -1)} hitSlop={6} accessibilityLabel={`Move ${e.name} up`} disabled={i === 0}>
                       <Ionicons name="chevron-up" size={22} color={i === 0 ? '#3A424E' : C.sub} />

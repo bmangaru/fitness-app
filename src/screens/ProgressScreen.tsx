@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import LineChart from '../components/LineChart';
 import { Card, Chip, PageHeader, SectionLabel, Stat } from '../components/ui';
 import { ago, bestFor, fmt, progressPoints } from '../logic';
+import { weekReview } from '../progress';
 import { useData } from '../store';
 import { C } from '../theme';
 
@@ -33,6 +34,16 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: bottomInset + 24, gap: 16 }}>
         <PageHeader title="Progress" onSetup={() => nav.open({ name: 'setup' })} />
+
+        <WeekInReview />
+
+        <Pressable onPress={() => nav.open({ name: 'medals' })} accessibilityRole="button">
+          <Card style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Ionicons name="ribbon" size={22} color={C.purple} />
+            <Text style={{ flex: 1, color: C.text, fontSize: 16, fontWeight: '600' }}>Medals</Text>
+            <Ionicons name="chevron-forward" size={18} color={C.sub} />
+          </Card>
+        </Pressable>
 
         {!exercise ? (
           <Card style={{ padding: 20, gap: 8 }}>
@@ -84,5 +95,36 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** This week against last week, gently worded on a lighter week. */
+function WeekInReview() {
+  const { data } = useData();
+  const exName = (id: string) => data.exercises.find((e) => e.id === id)?.name ?? 'Exercise';
+  const r = useMemo(() => weekReview(data.workouts), [data.workouts]);
+  if (!r.thisWeek.workouts && !r.lastWeek.workouts) return null;
+  const { kind, pct } = r.change;
+  const color = kind === 'up' ? C.green : kind === 'down' ? C.orange : C.sub;
+  const line =
+    kind === 'up' ? `▲ ${pct}% more weight than last week` : kind === 'down' ? (r.thisWeek.workouts ? `▼ ${pct}%: a lighter week than the last, that’s allowed` : 'No workouts yet this week, that’s allowed') : kind === 'same' ? 'Same volume as last week' : 'Your first week of tracking';
+  const top = r.thisWeek.top;
+  return (
+    <View style={{ gap: 8 }}>
+      <SectionLabel>This week</SectionLabel>
+      <Card style={{ padding: 16, gap: 12 }}>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <Stat value={String(r.thisWeek.workouts)} label="Workouts" />
+          <Stat value={`${fmt(r.thisWeek.volume)} lb`} label="Volume" color={C.green} />
+          <Stat value={String(r.lastWeek.workouts)} label="Last week" color={C.sub} />
+        </View>
+        <Text style={{ color, fontSize: 14, fontWeight: '600' }}>{line}</Text>
+        {top ? (
+          <Text style={{ color: C.sub, fontSize: 13 }}>
+            Best lift: {exName(top.exerciseId)}, {fmt(top.set.weight)} lb × {top.set.reps}
+          </Text>
+        ) : null}
+      </Card>
+    </View>
   );
 }

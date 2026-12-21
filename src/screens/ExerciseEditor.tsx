@@ -2,18 +2,19 @@ import React, { useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
+import ExerciseForm from '../components/ExerciseForm';
 import { Button, Chip, Field, SectionLabel, TopBar, s as ui } from '../components/ui';
 import { clock, newId } from '../logic';
 import { useData } from '../store';
-import { C, GROUPS } from '../theme';
-import type { Exercise, Group } from '../types';
+import { C } from '../theme';
+import type { Exercise } from '../types';
 
 const REST: (number | null)[] = [null, 45, 60, 90, 120, 150, 180, 240, 0];
 
 export default function ExerciseEditor({ id, nav }: { id: string | null; nav: Nav }) {
   const { data, update } = useData();
   const existing = data.exercises.find((e) => e.id === id);
-  const [draft, setDraft] = useState<Exercise>(existing ?? { id: newId(), name: '', group: 'push', cue: '', restSec: null });
+  const [draft, setDraft] = useState<Exercise>(existing ?? { id: newId(), name: '', muscle: 'chest', equipment: 'machine', cue: '', restSec: null });
   const used = !!existing && data.workouts.some((w) => w.exercises.some((e) => e.exerciseId === existing.id));
   const inActive = !!existing && !!data.active?.exercises.some((e) => e.exerciseId === existing.id);
 
@@ -51,16 +52,7 @@ export default function ExerciseEditor({ id, nav }: { id: string | null; nav: Na
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top', 'bottom']}>
       <TopBar onBack={() => nav.back()} title={existing ? 'Edit exercise' : 'New exercise'} />
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, gap: 20 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-        <Field label="Name" value={draft.name} onChangeText={(t) => setDraft({ ...draft, name: t })} placeholder="Incline Press" autoFocus={!existing} />
-
-        <View style={{ gap: 8 }}>
-          <SectionLabel>Group</SectionLabel>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {(Object.keys(GROUPS) as Group[]).map((g) => (
-              <Chip key={g} label={GROUPS[g].label} selected={draft.group === g} onPress={() => setDraft({ ...draft, group: g })} />
-            ))}
-          </View>
-        </View>
+        <ExerciseForm name={draft.name} muscle={draft.muscle} equipment={draft.equipment} onChange={(p) => setDraft({ ...draft, ...p })} autoFocus={!existing} />
 
         <View style={{ gap: 6 }}>
           <Field label="Cue" value={draft.cue} onChangeText={(t) => setDraft({ ...draft, cue: t })} placeholder="Seat one down from top" multiline />

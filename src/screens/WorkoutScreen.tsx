@@ -1,17 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { isMusicAvailable } from '../../modules/suite-music';
 import { MiniPlayer } from '../components/NowPlaying';
-import { Button, Card, Divider, GroupBadge, PageHeader, SectionLabel, s as ui } from '../components/ui';
+import { Button, Card, Divider, PageHeader, SectionLabel, s as ui } from '../components/ui';
 import { useNow } from '../hooks';
 import { ago, clock, counts, startWorkout } from '../logic';
 import { useMusic } from '../music';
+import { monthKeyOf, monthProgress, TIER_LABEL, weekRing, weekStreak } from '../progress';
+import { WeekRingView } from '../components/Progression';
 import * as haptic from '../haptics';
 import { allowNotifications } from '../rest';
 import { useData } from '../store';
+import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
 import type { Routine } from '../types';
 
@@ -43,6 +46,8 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: bottomInset + 24, gap: 16 }}>
         <PageHeader title="Workout" onSetup={() => nav.open({ name: 'setup' })} />
+
+        <ThisWeek nav={nav} />
 
         {active ? (
           <Pressable onPress={() => nav.open({ name: 'active' })} accessibilityRole="button">
@@ -78,7 +83,7 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
                     onPress={() => start(r.name, r.id, r.exerciseIds.filter((id) => exName(id)))}
                     style={[ui.row, { paddingVertical: 14 }]}
                   >
-                    <GroupBadge group={first?.group ?? 'other'} size={40} />
+                    <MuscleBadge muscle={first?.muscle ?? 'other'} size={40} />
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={[ui.rowText, { fontWeight: '700', fontSize: 17 }]}>{r.name}</Text>
                       <Text style={ui.rowSub} numberOfLines={1}>
@@ -128,3 +133,40 @@ function RecentLine({ nav }: { nav: Nav }) {
   );
 }
 
+
+/** The weekly ring, the streak and this month's medal. Tap for all medals. */
+function ThisWeek({ nav }: { nav: Nav }) {
+  const { data } = useData();
+  const { ring, streak, month } = useMemo(() => {
+    const now = Date.now();
+    return { ring: weekRing(data.workouts, data.settings, now), streak: weekStreak(data.workouts, data.settings, now), month: monthProgress(data.workouts, monthKeyOf(now)) };
+  }, [data.workouts, data.settings]);
+  const headline = ring.closed ? (ring.times >= 1.1 ? `${ring.times.toFixed(1)}× your goal` : 'Weekly goal met') : `${ring.left} to go this week`;
+  return (
+    <Pressable onPress={() => nav.open({ name: 'medals' })} accessibilityRole="button" accessibilityLabel={`This week: ${ring.done} of ${ring.goal} workouts. Open medals`}>
+      <Card style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+          <WeekRingView pct={ring.pct} size={76} stroke={9} />
+          <Text style={{ position: 'absolute', color: C.text, fontSize: 17, fontWeight: '800' }}>
+            {ring.done}/{ring.goal}
+          </Text>
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }}>{headline}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="flame" size={15} color={streak.current ? C.orange : '#4A5260'} />
+            <Text style={ui.rowSub}>{streak.current ? `${streak.current}-week streak` : streak.longest ? `Best streak: ${streak.longest} weeks` : 'Meet your goal to start a streak'}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="ribbon" size={15} color={C.purple} />
+            <Text style={ui.rowSub} numberOfLines={1}>
+              {month.name}: {month.tier ? TIER_LABEL[month.tier] : 'no medal yet'}
+              {month.nextTier ? ` · ${month.toGo} to ${TIER_LABEL[month.nextTier]}` : ''}
+            </Text>
+          </View>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={C.sub} />
+      </Card>
+    </Pressable>
+  );
+}
