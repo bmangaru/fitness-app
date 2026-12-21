@@ -14,14 +14,15 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # GitHub's Xcode 27 Mac (Apple chip). Apple wants every upload built with the
+    # iOS 27 SDK from April 2027; this image has Xcode 27 as its default, so no
+    # separate "pick Xcode" step is needed. (macos-latest still means Xcode 26.)
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - name: Use the newest Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      - name: Show which Xcode and iOS SDK this build uses
+        run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
       # Lift's package-lock.json was made with Node 24 (npm 11), and eas.json pins 24.22.1.
       # An older npm reads the lock differently and `npm ci` fails, which already
       # happened once on Expo's servers. So use the same Node here.
