@@ -8,8 +8,8 @@ import { isMusicAvailable } from '../../modules/suite-music';
 import ExercisePicker from '../components/ExercisePicker';
 import { MiniPlayer } from '../components/NowPlaying';
 import CardioRounds from '../components/CardioRounds';
-import Keypad, { Host, KeyField } from '../components/Keypad';
-import { FIELDS, FieldKey, Key, press, typedText, Typing } from '../keypad';
+import Keypad, { Host, KeyField, useKeyTyping } from '../components/Keypad';
+import { FIELDS, FieldKey, Key, typedText } from '../keypad';
 import RestChip from '../components/RestChip';
 import SwipeRow from '../components/SwipeRow';
 import { Button, IconButton, Pill } from '../components/ui';
@@ -39,7 +39,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const cardY = useRef<number[]>([]);
   const [focus, setFocus] = useState<{ ei: number; si: number; f: FieldKey } | null>(null);
-  const [typing, setTyping] = useState<Typing>({ buf: '', fresh: true });
+  const keys = useKeyTyping();
+  const typing = keys.typing;
   const fieldRefs = useRef(new Map<string, Host>());
   const contentRef = useRef<Host>(null);
   const lastLocal = useRef(0); // when this screen last changed the rest itself
@@ -348,7 +349,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     setOpenChip(null);
     const moved = !here || here.ei !== ei || here.si !== si;
     setFocus({ ei, si, f });
-    setTyping({ buf: '', fresh: true });
+    keys.start(valueAt(ei, si, f));
     if (moved) bringIntoView(`${ei}:${si}:${f === 'rest' ? 'r' : f}`);
   };
 
@@ -367,10 +368,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
 
   const onKey = (k: Key) => {
     if (!here) return;
-    const spec = FIELDS[here.f];
-    const r = press(typing, k, valueAt(here.ei, here.si, here.f), spec);
-    setTyping(r.typing);
-    saveAt(here.ei, here.si, here.f, r.value);
+    const { ei, si, f } = here;
+    keys.key(k, FIELDS[f], (v) => saveAt(ei, si, f, v));
   };
 
   /** The next set still to do: in this exercise first, then the ones after it. */

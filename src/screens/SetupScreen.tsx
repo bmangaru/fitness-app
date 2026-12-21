@@ -1,52 +1,39 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
 import * as Updates from 'expo-updates';
 import React, { useEffect, useState } from 'react';
-import { Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActionSheetIOS, AppState, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
-import MuscleBadge from '../components/MuscleIcon';
-import { Card, Chip, Divider, SectionLabel, TopBar, s as ui } from '../components/ui';
-import { ago, clock } from '../logic';
+import { Group, Row } from '../components/SettingsList';
+import { TopBar } from '../components/ui';
 import * as haptic from '../haptics';
-import { looksLikeScriptUrl, makeKey, queueAll } from '../sync';
-import { syncNow } from '../useSheetSync';
+import { clock } from '../logic';
 import { setWeeklyGoal } from '../progress';
-import { allowNotifications } from '../rest';
 import { useData } from '../store';
-import { exerciseSub, MUSCLE_ORDER } from '../library';
 import { C } from '../theme';
 
-const REST_CHOICES = [60, 90, 120, 150, 180];
+const REST_CHOICES = [60, 90, 120, 150, 180, 240];
+const GOALS = [1, 2, 3, 4, 5, 6, 7];
 
-const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const timeLabel = (minute: number) => {
-  const h = Math.floor(minute / 60);
-  return `${h % 12 || 12}:${String(minute % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
-};
-
-function ToggleRow({ icon, color, title, sub, value, onChange }: { icon: string; color: string; title: string; sub: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <View style={ui.row}>
-      <Ionicons name={icon as any} size={22} color={color} />
-      <View style={{ flex: 1 }}>
-        <Text style={ui.rowText}>{title}</Text>
-        <Text style={ui.rowSub}>{sub}</Text>
-      </View>
-      <Switch value={value} onValueChange={onChange} trackColor={{ true: C.blue, false: C.line }} />
-    </View>
+/** Pick one of a few choices from a sheet at the bottom. */
+function choose(title: string, message: string, labels: string[], onPick: (i: number) => void) {
+  ActionSheetIOS.showActionSheetWithOptions(
+    { title, message, options: [...labels, 'Cancel'], cancelButtonIndex: labels.length, userInterfaceStyle: 'dark' },
+    (i) => {
+      if (i < labels.length) {
+        haptic.tap();
+        onPick(i);
+      }
+    },
   );
 }
 
+/** Setup: one short screen. Long lists (routines, exercises) and the sheet have pages of their own. */
 export default function SetupScreen({ nav }: { nav: Nav }) {
   const { data, update } = useData();
-  const setSetting = (patch: Partial<typeof data.settings>) => {
-    // Turning an alert on is the moment to ask for notifications, once.
-    if (Object.values(patch).some((v) => v === true || (typeof v === 'object' && (v as any)?.on))) allowNotifications();
-    update((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
-  };
+  const s = data.settings;
   const [notif, setNotif] = useState<'on' | 'off' | 'ask' | null>(null);
 
   // Whether rest alerts can show. Re-checked when you come back from Settings.
@@ -56,7 +43,7 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
         .then((p) => setNotif(p.granted ? 'on' : p.canAskAgain ? 'ask' : 'off'))
         .catch(() => setNotif(null));
     check();
-    const sub = AppState.addEventListener('change', (s) => s === 'active' && check());
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && check());
     return () => sub.remove();
   }, []);
 
@@ -67,275 +54,78 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
     } else Linking.openSettings();
   };
 
+  const sync = data.sync;
+  const waiting = sync.pending.length + sync.removed.length;
+  const sheetStatus = !sync.url ? 'Off' : sync.lastError ? 'Needs a look' : waiting ? 'Sending…' : 'Up to date';
+  const sheetDot = !sync.url ? null : sync.lastError ? C.orange : waiting ? C.blue : C.green;
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
       <TopBar onBack={() => nav.back()} title="Setup" />
-      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, paddingBottom: 40, gap: 20 }}>
-        <View style={{ gap: 8 }}>
-          <SectionLabel>Rest timer</SectionLabel>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {REST_CHOICES.map((sec) => (
-              <Chip key={sec} label={clock(sec)} selected={data.settings.restSec === sec} onPress={() => update((d) => ({ ...d, settings: { ...d.settings, restSec: sec } }))} />
-            ))}
-          </View>
-          <Text style={[ui.rowSub, { marginHorizontal: 4 }]}>Starts when you tick a set. Any exercise can have its own time.</Text>
-          {notif && notif !== 'on' ? (
-            <Pressable onPress={turnOnAlerts} style={{ flexDirection: 'row', gap: 10, padding: 14, borderRadius: 14, backgroundColor: C.orangeDeep, alignItems: 'center' }}>
-              <Ionicons name="notifications-off-outline" size={20} color={C.orange} />
-              <Text style={{ color: C.text, fontSize: 14, flex: 1 }}>Rest alerts are off, so you won't hear when rest is up with the phone locked.</Text>
-              <Text style={{ color: C.blue, fontSize: 14, fontWeight: '700' }}>{notif === 'ask' ? 'Turn on' : 'Settings ›'}</Text>
-            </Pressable>
-          ) : null}
-        </View>
+      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, paddingBottom: 40, gap: 22 }}>
+        {notif && notif !== 'on' ? (
+          <Pressable onPress={turnOnAlerts} style={{ flexDirection: 'row', gap: 10, padding: 14, borderRadius: 14, backgroundColor: C.orangeDeep, alignItems: 'center' }}>
+            <Ionicons name="notifications-off-outline" size={20} color={C.orange} />
+            <Text style={{ color: C.text, fontSize: 14, flex: 1 }}>Rest alerts are off, so you won't hear when rest is up with the phone locked.</Text>
+            <Text style={{ color: C.blue, fontSize: 14, fontWeight: '700' }}>{notif === 'ask' ? 'Turn on' : 'Settings ›'}</Text>
+          </Pressable>
+        ) : null}
 
-        <View style={{ gap: 8 }}>
-          <SectionLabel>Weekly goal</SectionLabel>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-              <Chip key={n} label={String(n)} selected={data.settings.weeklyGoal === n} onPress={() => update((d) => ({ ...d, settings: setWeeklyGoal(d.settings, n) }))} />
-            ))}
-          </View>
-          <Text style={[ui.rowSub, { marginHorizontal: 4 }]}>Workouts a week. Meeting it fills the ring and keeps your streak. Past weeks keep the goal they had.</Text>
-        </View>
+        <Group label="YOUR WORKOUTS" note="Each exercise can have its own rest; this is for the rest. Past weeks keep the goal they had.">
+          <Row
+            icon="timer-outline"
+            color={C.blue}
+            bg={C.blueDeep}
+            title="Default rest"
+            value={clock(s.restSec)}
+            onPress={() =>
+              choose('Default rest', 'Starts when you tick a set.', REST_CHOICES.map(clock), (i) => update((d) => ({ ...d, settings: { ...d.settings, restSec: REST_CHOICES[i] } })))
+            }
+          />
+          <Row
+            icon="ellipse-outline"
+            color={C.blue}
+            bg={C.blueDeep}
+            title="Weekly goal"
+            value={`${s.weeklyGoal} a week`}
+            onPress={() =>
+              choose('Weekly goal', 'Workouts a week. Meeting it fills the ring and keeps your streak.', GOALS.map((n) => `${n} workout${n === 1 ? '' : 's'}`), (i) =>
+                update((d) => ({ ...d, settings: setWeeklyGoal(d.settings, GOALS[i]) })),
+              )
+            }
+          />
+        </Group>
 
-        <View style={{ gap: 8 }}>
-          <SectionLabel>Alerts</SectionLabel>
-          <Card>
-            <ToggleRow
-              icon="flame-outline"
-              color={C.orange}
-              title="Streak saver"
-              sub="A nudge near the end of the week if you're short of your goal"
-              value={data.settings.streakSaver}
-              onChange={(v) => setSetting({ streakSaver: v })}
-            />
-            <Divider />
-            <ToggleRow
-              icon="ribbon-outline"
-              color={C.purple}
-              title="Monthly medal"
-              sub="On the 1st, and 3 days before the month ends"
-              value={data.settings.monthlyAlerts}
-              onChange={(v) => setSetting({ monthlyAlerts: v })}
-            />
-            <Divider />
-            <ToggleRow
-              icon="alarm-outline"
-              color={C.blue}
-              title="Workout reminder"
-              sub="Skipped on days you've already worked out"
-              value={data.settings.reminder.on}
-              onChange={(v) => setSetting({ reminder: { ...data.settings.reminder, on: v } })}
-            />
-            {data.settings.reminder.on ? (
-              <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 12 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                  {DAYS.map((label, i) => {
-                    const on = data.settings.reminder.days.includes(i);
-                    return (
-                      <Pressable
-                        key={i}
-                        onPress={() => setSetting({ reminder: { ...data.settings.reminder, days: on ? data.settings.reminder.days.filter((x) => x !== i) : [...data.settings.reminder.days, i] } })}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: on }}
-                        accessibilityLabel={DAY_NAMES[i]}
-                        style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.blue : C.line }}
-                      >
-                        <Text style={{ color: on ? C.bg : C.text, fontWeight: '700' }}>{label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
-                  <Pressable onPress={() => setSetting({ reminder: { ...data.settings.reminder, minute: (data.settings.reminder.minute + 1410) % 1440 } })} hitSlop={8} accessibilityLabel="30 minutes earlier">
-                    <Ionicons name="chevron-back" size={22} color={C.text} />
-                  </Pressable>
-                  <Text style={{ color: C.text, fontSize: 18, fontWeight: '700', minWidth: 90, textAlign: 'center' }}>{timeLabel(data.settings.reminder.minute)}</Text>
-                  <Pressable onPress={() => setSetting({ reminder: { ...data.settings.reminder, minute: (data.settings.reminder.minute + 30) % 1440 } })} hitSlop={8} accessibilityLabel="30 minutes later">
-                    <Ionicons name="chevron-forward" size={22} color={C.text} />
-                  </Pressable>
-                </View>
+        <Group label="LIBRARY">
+          <Row icon="list" color={C.orange} bg={C.orangeDeep} title="Routines" value={String(data.routines.length)} onPress={() => nav.open({ name: 'routines' })} />
+          <Row icon="barbell-outline" color={C.orange} bg={C.orangeDeep} title="Exercises" value={String(data.exercises.length)} onPress={() => nav.open({ name: 'exercises' })} />
+        </Group>
+
+        <Group label="CONNECTED">
+          <Row icon="musical-notes" color={C.purple} bg={C.purpleDeep} title="Music" value={data.settings.playlistName} onPress={() => nav.open({ name: 'music' })} />
+          <Row
+            icon="grid-outline"
+            color={C.green}
+            bg={C.greenDeep}
+            title="Google Sheet"
+            right={
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {sheetDot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: sheetDot }} /> : null}
+                <Text style={{ color: C.sub, fontSize: 15 }}>{sheetStatus}</Text>
+                <Ionicons name="chevron-forward" size={16} color="#6B7482" />
               </View>
-            ) : null}
-          </Card>
-        </View>
+            }
+            onPress={() => nav.open({ name: 'sheet' })}
+          />
+        </Group>
 
-        <View style={{ gap: 8 }}>
-          <SectionLabel>Routines</SectionLabel>
-          <Card>
-            {data.routines.map((r, i) => (
-              <View key={r.id}>
-                {i > 0 ? <Divider /> : null}
-                <Pressable onPress={() => nav.open({ name: 'routine', id: r.id })} style={ui.row}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={ui.rowText}>{r.name}</Text>
-                    <Text style={ui.rowSub}>
-                      {r.exerciseIds.length} exercise{r.exerciseIds.length === 1 ? '' : 's'}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={C.sub} />
-                </Pressable>
-              </View>
-            ))}
-            {data.routines.length ? <Divider /> : null}
-            <Pressable onPress={() => nav.open({ name: 'routine', id: null })} style={ui.row}>
-              <Ionicons name="add-circle-outline" size={22} color={C.blue} />
-              <Text style={[ui.rowText, { color: C.blue }]}>New routine</Text>
-            </Pressable>
-          </Card>
-        </View>
-
-        <View style={{ gap: 8 }}>
-          <SectionLabel>Exercises</SectionLabel>
-          <Card>
-            {MUSCLE_ORDER.flatMap((m) => data.exercises.filter((e) => e.muscle === m).sort((a, b) => a.name.localeCompare(b.name))).map((e, i) => (
-              <View key={e.id}>
-                {i > 0 ? <Divider /> : null}
-                <Pressable onPress={() => nav.open({ name: 'exercise', id: e.id })} style={ui.row}>
-                  <MuscleBadge muscle={e.muscle} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={ui.rowText}>{e.name}</Text>
-                    <Text style={ui.rowSub} numberOfLines={1}>
-                      {[exerciseSub(e), e.restSec != null ? `rest ${e.restSec ? clock(e.restSec) : 'off'}` : null, e.cue || null].filter(Boolean).join(' · ')}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={C.sub} />
-                </Pressable>
-              </View>
-            ))}
-            <Divider />
-            <Pressable onPress={() => nav.open({ name: 'exercise', id: null })} style={ui.row}>
-              <Ionicons name="add-circle-outline" size={22} color={C.blue} />
-              <Text style={[ui.rowText, { color: C.blue }]}>New exercise</Text>
-            </Pressable>
-          </Card>
-        </View>
-
-        <View style={{ gap: 8 }}>
-          <SectionLabel>Music</SectionLabel>
-          <Card>
-            <Pressable onPress={() => nav.open({ name: 'music' })} style={ui.row}>
-              <Ionicons name="musical-notes" size={22} color={C.purple} />
-              <View style={{ flex: 1 }}>
-                <Text style={ui.rowText}>Playlist: {data.settings.playlistName}</Text>
-                <Text style={ui.rowSub}>Shared no-repeat shuffle with Commute</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={C.sub} />
-            </Pressable>
-          </Card>
-        </View>
-
-        <SheetSection />
-
-        <Text style={[ui.rowSub, { textAlign: 'center' }]}>
+        <Text style={{ color: '#6B7482', fontSize: 12, textAlign: 'center', lineHeight: 18 }}>
+          The rest timer is the only alert Lift sends.{'\n'}
           Lift {Constants.expoConfig?.version ?? '1.0.0'}
           {Constants.platform?.ios?.buildNumber ? ` (${Constants.platform.ios.buildNumber})` : ''}
           {Updates.updateId ? ` · update ${Updates.updateId.slice(0, 8)}` : ''}
         </Text>
       </ScrollView>
     </SafeAreaView>
-  );
-}
-
-/** Google Sheet: paste the script's link once; workouts copy over on their own. */
-function SheetSection() {
-  const { data, update } = useData();
-  const sync = data.sync;
-  const [draft, setDraft] = useState(sync.url);
-  const [help, setHelp] = useState(!sync.url);
-  const flush = syncNow;
-  const waiting = sync.pending.length + sync.removed.length;
-  const saved = data.workouts.filter((w) => w.finishedAt != null).length;
-
-  const connect = () => {
-    const url = draft.trim();
-    if (!looksLikeScriptUrl(url)) {
-      haptic.warn();
-      return Alert.alert('That link doesn\'t look right', 'Use the Web app URL from Deploy in your sheet\'s script. It starts with https://script.google.com/macros/s/ and ends in /exec.');
-    }
-    haptic.success();
-    // A new sheet gets everything; the same sheet just keeps going.
-    update((d) => ({ ...d, sync: url === d.sync.url ? d.sync : { ...queueAll(d), url, key: d.sync.key ?? makeKey() } }));
-    setHelp(false);
-  };
-
-  const status = !sync.url
-    ? 'Off'
-    : sync.lastError
-      ? sync.lastError
-      : waiting
-        ? `Sending ${waiting} workout${waiting === 1 ? '' : 's'}…`
-        : sync.lastSentAt
-          ? `Up to date · last sent ${ago(sync.lastSentAt).toLowerCase()}`
-          : 'Connected';
-
-  return (
-    <View style={{ gap: 8 }}>
-      <SectionLabel>Google Sheet</SectionLabel>
-      <Card style={{ padding: 16, gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Ionicons name="grid-outline" size={22} color={C.green} />
-          <View style={{ flex: 1 }}>
-            <Text style={ui.rowText}>Copy workouts to your sheet</Text>
-            <Text style={[ui.rowSub, sync.lastError ? { color: C.orange } : null]}>{status}</Text>
-          </View>
-        </View>
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          placeholder="https://script.google.com/macros/s/…/exec"
-          placeholderTextColor="#4A5260"
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          style={{ color: C.text, backgroundColor: C.line, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 }}
-        />
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          {draft.trim() !== sync.url ? <Chip label={sync.url ? 'Save link' : 'Connect'} selected onPress={connect} /> : null}
-          {sync.url ? (
-            <Chip
-              selected={false}
-              label={`Send all workouts (${saved})`}
-              onPress={() => {
-                haptic.tap();
-                update((d) => ({ ...d, sync: queueAll(d) }));
-                setTimeout(flush, 300);
-              }}
-            />
-          ) : null}
-          {sync.url && sync.lastError ? <Chip label="Try again" selected={false} onPress={flush} /> : null}
-          {sync.url ? (
-            <Chip
-              selected={false}
-              label="Turn off"
-              onPress={() =>
-                Alert.alert('Stop copying to the sheet?', 'Your sheet keeps what\'s already there.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Turn off', style: 'destructive', onPress: () => { setDraft(''); update((d) => ({ ...d, sync: { ...d.sync, url: '', pending: [], removed: [], lastError: null } })); } },
-                ])
-              }
-            />
-          ) : null}
-          <Chip label={help ? 'Hide steps' : 'How to set it up'} selected={false} onPress={() => setHelp(!help)} />
-        </View>
-        {help ? (
-          <View style={{ gap: 6 }}>
-            {[
-              'On a computer, make a new Google Sheet.',
-              'Extensions → Apps Script. Delete what\'s there and paste in LiftSheetSync.gs from the google-sheet folder of the Lift code. Save.',
-              'Deploy → New deployment → type Web app. Execute as: Me. Who has access: Anyone. Deploy, and allow access when Google asks.',
-              'Copy the Web app URL (ends in /exec), send it to your phone, paste it above and tap Connect.',
-            ].map((t, i) => (
-              <Text key={i} style={{ color: C.sub, fontSize: 13, lineHeight: 19 }}>
-                {i + 1}. {t}
-              </Text>
-            ))}
-            <Text style={{ color: C.faint, fontSize: 12, lineHeight: 17 }}>
-              Your workouts go straight from this phone to your sheet. One tab per exercise, newest at the top. Edits and deletes in the app follow along; the sheet never changes the app. The sheet locks to this phone with a secret key, so the link alone can't write to it.
-            </Text>
-          </View>
-        ) : null}
-      </Card>
-    </View>
   );
 }

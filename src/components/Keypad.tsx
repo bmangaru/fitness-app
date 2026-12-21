@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as haptic from '../haptics';
-import type { FieldSpec, Key } from '../keypad';
+import { press, type FieldSpec, type Key, type Typing } from '../keypad';
 import { C } from '../theme';
 
 export type Host = React.ComponentRef<typeof View>;
@@ -43,26 +43,6 @@ export default function Keypad({
     haptic.tap();
     onKey(k);
   };
-  const Digit = ({ d }: { d: string }) => (
-    <Pressable onPress={() => key({ digit: d })} style={({ pressed }) => [st.key, pressed && st.pressed]} accessibilityRole="button" accessibilityLabel={d}>
-      <Text style={st.digit}>{d}</Text>
-    </Pressable>
-  );
-  const Step = ({ dir }: { dir: 1 | -1 }) => (
-    <Pressable
-      onPress={() => key({ step: dir })}
-      style={({ pressed }) => [st.key, st.side, pressed && st.pressed]}
-      accessibilityRole="button"
-      accessibilityLabel={`${dir > 0 ? 'Plus' : 'Minus'} ${spec.stepLabel} ${spec.stepUnit}`}
-    >
-      <Text style={st.stepNum}>
-        {dir > 0 ? '+' : '−'}
-        {spec.stepLabel}
-        {spec.stepUnit ? <Text style={st.stepUnit}> {spec.stepUnit}</Text> : null}
-      </Text>
-    </Pressable>
-  );
-
   return (
     <View style={st.pad}>
       <View style={[st.strip, big ? { height: 64 } : null]}>
@@ -91,24 +71,24 @@ export default function Keypad({
 
       <View style={st.grid}>
         <View style={st.row}>
-          <Digit d="1" />
-          <Digit d="2" />
-          <Digit d="3" />
+          <Digit onKey={key} d="1" />
+          <Digit onKey={key} d="2" />
+          <Digit onKey={key} d="3" />
           <Pressable onPress={onHide} style={({ pressed }) => [st.key, st.side, pressed && st.pressed]} accessibilityRole="button" accessibilityLabel="Hide keypad">
             <Ionicons name="chevron-down" size={24} color="#C3CAD5" />
           </Pressable>
         </View>
         <View style={st.row}>
-          <Digit d="4" />
-          <Digit d="5" />
-          <Digit d="6" />
-          <Step dir={-1} />
+          <Digit onKey={key} d="4" />
+          <Digit onKey={key} d="5" />
+          <Digit onKey={key} d="6" />
+          <Step onKey={key} spec={spec} dir={-1} />
         </View>
         <View style={st.row}>
-          <Digit d="7" />
-          <Digit d="8" />
-          <Digit d="9" />
-          <Step dir={1} />
+          <Digit onKey={key} d="7" />
+          <Digit onKey={key} d="8" />
+          <Digit onKey={key} d="9" />
+          <Step onKey={key} spec={spec} dir={1} />
         </View>
         <View style={st.row}>
           <Pressable
@@ -120,7 +100,7 @@ export default function Keypad({
           >
             <Text style={[st.digit, { fontWeight: '700' }, !spec.decimal && { color: '#4A5260' }]}>.</Text>
           </Pressable>
-          <Digit d="0" />
+          <Digit onKey={key} d="0" />
           <Pressable onPress={() => key({ back: true })} style={({ pressed }) => [st.key, pressed && st.pressed]} accessibilityRole="button" accessibilityLabel="Delete">
             <Ionicons name="backspace-outline" size={26} color={C.text} />
           </Pressable>
@@ -143,6 +123,58 @@ export default function Keypad({
       </View>
     </View>
   );
+}
+
+// The keys live out here, not inside Keypad: made inside, every redraw (the rest timer
+// redraws once a second) swapped them for new ones, and a tap landing mid-swap was lost.
+const Digit = React.memo(function Digit({ d, onKey }: { d: string; onKey: (k: Key) => void }) {
+  return (
+    <Pressable onPress={() => onKey({ digit: d })} style={({ pressed }) => [st.key, pressed && st.pressed]} accessibilityRole="button" accessibilityLabel={d}>
+      <Text style={st.digit}>{d}</Text>
+    </Pressable>
+  );
+});
+
+const Step = React.memo(function Step({ dir, spec, onKey }: { dir: 1 | -1; spec: FieldSpec; onKey: (k: Key) => void }) {
+  return (
+    <Pressable
+      onPress={() => onKey({ step: dir })}
+      style={({ pressed }) => [st.key, st.side, pressed && st.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`${dir > 0 ? 'Plus' : 'Minus'} ${spec.stepLabel} ${spec.stepUnit}`}
+    >
+      <Text style={st.stepNum}>
+        {dir > 0 ? '+' : '−'}
+        {spec.stepLabel}
+        {spec.stepUnit ? <Text style={st.stepUnit}> {spec.stepUnit}</Text> : null}
+      </Text>
+    </Pressable>
+  );
+});
+
+const FRESH: Typing = { buf: '', fresh: true };
+
+/**
+ * What you're typing, kept in a ref as well as state, so two quick taps in a row each build
+ * on the one before (state alone only catches up on the next redraw).
+ */
+export function useKeyTyping() {
+  const [typing, setTyping] = useState<Typing>(FRESH);
+  const live = useRef({ typing: FRESH, value: 0 });
+  return {
+    typing,
+    /** A box was opened: typing will replace its number. */
+    start(value: number) {
+      live.current = { typing: FRESH, value };
+      setTyping(FRESH);
+    },
+    key(k: Key, spec: FieldSpec, save: (v: number) => void) {
+      const r = press(live.current.typing, k, live.current.value, spec);
+      live.current = { typing: r.typing, value: r.value };
+      setTyping(r.typing);
+      save(r.value);
+    },
+  };
 }
 
 /** A box that opens the keypad instead of the iPhone keyboard. */

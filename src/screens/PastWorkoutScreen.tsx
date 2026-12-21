@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
-import { Alert, InputAccessoryView, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import ExercisePicker from '../components/ExercisePicker';
@@ -9,15 +9,16 @@ import MuscleBadge from '../components/MuscleIcon';
 import SwipeRow from '../components/SwipeRow';
 import { Button, Card, Chip, SectionLabel, TopBar } from '../components/ui';
 import * as haptic from '../haptics';
-import { counts, dayLabel, filled, newId, previousFor, startingSets } from '../logic';
+import { clock, counts, dayLabel, filled, fmt, newId, previousFor, startingSets } from '../logic';
 import { addWorkout, bestsFor, Earned } from '../progress';
-import { isCardio } from '../library';
+import { defaultTrack, isCardio, levelLabel } from '../library';
+import Keypad, { Host, KeyField, useKeyTyping } from '../components/Keypad';
+import { FIELDS, FieldKey, Key, typedText } from '../keypad';
 import CardioRounds from '../components/CardioRounds';
 import { useData } from '../store';
 import { C } from '../theme';
 import type { SetEntry, WorkoutExercise } from '../types';
 
-const KEYS_ID = 'lift-past-keys';
 const MINUTES = [30, 45, 60, 75, 90];
 const MAX_DAYS_BACK = 90;
 
@@ -36,6 +37,11 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
   const [picking, setPicking] = useState(false);
   const [scrollOn, setScrollOn] = useState(true);
   const [celebrate, setCelebrate] = useState<{ medals: Earned[]; id: string } | null>(null);
+  const [focus, setFocus] = useState<{ ei: number; si: number; f: FieldKey } | null>(null);
+  const keys = useKeyTyping();
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const contentRef = useRef<Host>(null);
+  const fieldRefs = useRef(new Map<string, Host>());
 
   const today = new Date();
   const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack, 12);
@@ -50,6 +56,78 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
 
   const editSet = (ei: number, si: number, patch: Partial<SetEntry>) =>
     setExercises((list) => list.map((ex, i) => (i !== ei ? ex : { ...ex, sets: ex.sets.map((s, j) => (j === si ? { ...s, ...patch } : s)) })));
+
+  // ---------------- Keypad (no rest step: nothing to time on a past workout) ----------------
+
+  const here = focus && exercises[focus.ei]?.sets[focus.si] ? focus : null;
+  const exOf = (ei: number) => data.exercises.find((e) => e.id === exercises[ei]?.exerciseId);
+
+  const flowFor = (ei: number): FieldKey[] => {
+    const ex = exOf(ei);
+    if (!isCardio(ex)) return ['w', 'r'];
+    const t = ex?.track ?? defaultTrack(ex?.equipment ?? 'treadmill');
+    return ['sec', ...(t.distance ? (['mi'] as const) : []), ...(t.level ? (['level'] as const) : []), ...(t.calories ? (['cal'] as const) : [])];
+  };
+  const KEY_OF = { w: 'weight', r: 'reps', sec: 'seconds', mi: 'miles', level: 'level', cal: 'calories' } as const;
+  const valueAt = (ei: number, si: number, f: FieldKey) => {
+    const s = exercises[ei]?.sets[si];
+    return f === 'rest' || !s ? 0 : (s[KEY_OF[f]] ?? 0);
+  };
+  const show = (f: FieldKey, v: number) => (f === 'sec' ? clock(v) : f === 'cal' || f === 'r' ? String(Math.round(v)) : fmt(v));
+
+  const openField = (ei: number, si: number, f: FieldKey) => {
+    const moved = !here || here.ei !== ei || here.si !== si;
+    setFocus({ ei, si, f });
+    keys.start(valueAt(ei, si, f));
+    if (moved)
+      setTimeout(() => {
+        const target = fieldRefs.current.get(`${ei}:${si}:${f}`);
+        if (target && contentRef.current)
+          target.measureLayout(contentRef.current, (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - 150), animated: true }), () => {});
+      }, 80);
+  };
+
+  const onKey = (k: Key) => {
+    if (!here || here.f === 'rest') return;
+    const { ei, si, f } = here;
+    keys.key(k, FIELDS[f], (v) => editSet(ei, si, { [KEY_OF[f]]: v } as Partial<SetEntry>));
+  };
+
+  const onAction = () => {
+    if (!here) return;
+    const flow = flowFor(here.ei);
+    const at = flow.indexOf(here.f);
+    if (at < flow.length - 1) return openField(here.ei, here.si, flow[at + 1]);
+    // Next set, then the next exercise's first set; after the very last box, close.
+    if (here.si + 1 < exercises[here.ei].sets.length) return openField(here.ei, here.si + 1, flow[0]);
+    for (let e = here.ei + 1; e < exercises.length; e++) if (exercises[e].sets.length) return openField(e, 0, flowFor(e)[0]);
+    setFocus(null);
+  };
+
+  const isLast = () => {
+    if (!here) return false;
+    const flow = flowFor(here.ei);
+    if (flow.indexOf(here.f) < flow.length - 1 || here.si + 1 < exercises[here.ei].sets.length) return false;
+    return !exercises.slice(here.ei + 1).some((e) => e.sets.length);
+  };
+
+  const fieldText = (ei: number, si: number, f: FieldKey) => {
+    const v = valueAt(ei, si, f);
+    if (here && here.ei === ei && here.si === si && here.f === f) return typedText(keys.typing, v, FIELDS[f], (n) => show(f, n));
+    return v ? show(f, v) : '';
+  };
+  const isOn = (ei: number, si: number, f: FieldKey) => !!here && here.ei === ei && here.si === si && here.f === f;
+  const isOld = (ei: number, si: number, f: FieldKey) => isOn(ei, si, f) && keys.typing.fresh && !!valueAt(ei, si, f);
+  const refFor = (key: string) => (v: Host | null) => {
+    if (v) fieldRefs.current.set(key, v);
+    else fieldRefs.current.delete(key);
+  };
+
+  const removeSet = (ei: number, si: number) => {
+    haptic.thud();
+    setFocus(null);
+    setExercises((l) => l.map((x, i) => (i !== ei ? x : { ...x, sets: x.sets.filter((_, j) => j !== si) })));
+  };
 
   const goToWorkout = (id: string) => {
     nav.home('history');
@@ -75,7 +153,8 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top', 'bottom']}>
       <TopBar onBack={() => nav.back()} title="Add a past workout" />
-      <ScrollView scrollEnabled={scrollOn} contentContainerStyle={{ padding: 20, paddingTop: 4, paddingBottom: 40, gap: 18 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <ScrollView ref={scroll} scrollEnabled={scrollOn} contentContainerStyle={{ padding: 20, paddingTop: 4, paddingBottom: 40 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <View ref={contentRef} style={{ gap: 18 }}>
         <Card style={{ padding: 6, flexDirection: 'row', alignItems: 'center' }}>
           <Pressable onPress={() => setDaysBack((d) => Math.min(MAX_DAYS_BACK, d + 1))} hitSlop={6} style={st.arrow} accessibilityLabel="Day before">
             <Ionicons name="chevron-back" size={22} color={C.text} />
@@ -117,7 +196,7 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
                 <Text style={{ flex: 1, color: C.text, fontSize: 17, fontWeight: '700' }} numberOfLines={1}>
                   {ex?.name ?? 'Exercise'}
                 </Text>
-                <Pressable onPress={() => setExercises((l) => l.filter((_, i) => i !== ei))} hitSlop={8} accessibilityLabel={`Remove ${ex?.name}`}>
+                <Pressable onPress={() => { setFocus(null); setExercises((l) => l.filter((_, i) => i !== ei)); }} hitSlop={8} accessibilityLabel={`Remove ${ex?.name}`}>
                   <Ionicons name="close" size={20} color={C.sub} />
                 </Pressable>
               </View>
@@ -128,13 +207,16 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
                   previous={previousFor(data.workouts, we.exerciseId)}
                   best={bestsFor(data.workouts, we.exerciseId)}
                   live={false}
-                  keysId={KEYS_ID}
+                  keypad={{
+                    isOn: (si, f) => isOn(ei, si, f),
+                    text: (si, f) => fieldText(ei, si, f),
+                    old: (si, f) => isOld(ei, si, f),
+                    open: (si, f) => openField(ei, si, f),
+                    ref: (si, f) => refFor(`${ei}:${si}:${f}`),
+                  }}
                   onSet={(si, patch) => editSet(ei, si, patch)}
                   onAdd={() => setExercises((l) => l.map((x, i) => (i !== ei ? x : { ...x, sets: [...x.sets, { ...(x.sets[x.sets.length - 1] ?? { weight: 0, reps: 0, seconds: 0 }), done: false }] })))}
-                  onDelete={(si) => {
-                    haptic.thud();
-                    setExercises((l) => l.map((x, i) => (i !== ei ? x : { ...x, sets: x.sets.filter((_, j) => j !== si) })));
-                  }}
+                  onDelete={(si) => removeSet(ei, si)}
                   onSwipe={(a) => setScrollOn(!a)}
                 />
               ) : (
@@ -148,15 +230,24 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
                 <SwipeRow
                   key={si}
                   onSwipe={(a) => setScrollOn(!a)}
-                  onDelete={() => {
-                    haptic.thud();
-                    setExercises((l) => l.map((x, i) => (i !== ei ? x : { ...x, sets: x.sets.filter((_, j) => j !== si) })));
-                  }}
+                  onDelete={() => removeSet(ei, si)}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 4 }}>
                     <Text style={{ width: 40, color: C.text, fontWeight: '700' }}>{si + 1}</Text>
-                    <Num value={s.weight} decimal onChange={(v) => editSet(ei, si, { weight: v })} label={`Set ${si + 1} pounds`} />
-                    <Num value={s.reps} onChange={(v) => editSet(ei, si, { reps: v })} label={`Set ${si + 1} reps`} />
+                    {(['w', 'r'] as const).map((f) => (
+                      <View key={f} style={{ flex: 1, alignItems: 'center' }}>
+                        <KeyField
+                          width={80}
+                          text={fieldText(ei, si, f)}
+                          placeholder="0"
+                          active={isOn(ei, si, f)}
+                          dim={isOld(ei, si, f) ? 'old' : undefined}
+                          onPress={() => openField(ei, si, f)}
+                          label={`Set ${si + 1} ${f === 'w' ? 'pounds' : 'reps'}`}
+                          fieldRef={refFor(`${ei}:${si}:${f}`)}
+                        />
+                      </View>
+                    ))}
                   </View>
                 </SwipeRow>
               ))}
@@ -176,26 +267,40 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
           );
         })}
 
-        <Button label="Add exercises" kind="secondary" onPress={() => setPicking(true)} />
+        <Button label="Add exercises" kind="secondary" onPress={() => { setFocus(null); setPicking(true); }} />
 
         <View style={{ gap: 8 }}>
           <SectionLabel>Note (optional)</SectionLabel>
-          <TextInput value={note} onChangeText={setNote} placeholder="How did it go?" placeholderTextColor="#6B7482" multiline style={{ backgroundColor: C.card, color: C.text, fontSize: 16, borderRadius: 14, padding: 14, minHeight: 70, textAlignVertical: 'top' }} />
+          <TextInput onFocus={() => setFocus(null)} value={note} onChangeText={setNote} placeholder="How did it go?" placeholderTextColor="#6B7482" multiline style={{ backgroundColor: C.card, color: C.text, fontSize: 16, borderRadius: 14, padding: 14, minHeight: 70, textAlignVertical: 'top' }} />
         </View>
 
         <Text style={{ color: C.sub, fontSize: 13, lineHeight: 18, marginHorizontal: 4 }}>
           A past workout counts toward your week, streak, volume and medals. It can’t set personal records, since those need sets logged as you go.
         </Text>
         <Button label="Save workout" kind="go" onPress={save} />
+        </View>
       </ScrollView>
 
-      <InputAccessoryView nativeID={KEYS_ID} backgroundColor="#1A1F27">
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', height: 46, alignItems: 'center', paddingHorizontal: 16 }}>
-          <Pressable onPress={() => Keyboard.dismiss()} hitSlop={8}>
-            <Text style={{ color: C.blue, fontSize: 17, fontWeight: '700' }}>Done</Text>
-          </Pressable>
-        </View>
-      </InputAccessoryView>
+      {here
+        ? (() => {
+            const ex = exOf(here.ei);
+            const cardio = isCardio(ex);
+            const lvl = levelLabel(ex?.equipment);
+            const flow = flowFor(here.ei);
+            return (
+              <Keypad
+                spec={FIELDS[here.f]}
+                title={`${cardio ? 'ROUND' : 'SET'} ${here.si + 1} · `}
+                flow={flow.map((f) => ({ label: f === 'level' ? lvl.toUpperCase() : FIELDS[f].label, on: f === here.f }))}
+                hint={here.f === 'sec' ? '2030 = 20:30' : ex?.name ?? ''}
+                action={isLast() ? { label: 'Done', kind: 'go' } : { label: 'Next', kind: 'next' }}
+                onKey={onKey}
+                onAction={onAction}
+                onHide={() => setFocus(null)}
+              />
+            );
+          })()
+        : null}
 
       <ExercisePicker
         visible={picking}
@@ -207,35 +312,6 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
         }}
       />
     </SafeAreaView>
-  );
-}
-
-function Num({ value, onChange, decimal = false, label }: { value: number; onChange: (v: number) => void; decimal?: boolean; label: string }) {
-  const shown = value ? String(value) : '';
-  const [text, setText] = useState(shown);
-  useEffect(() => {
-    if ((parseFloat(text) || 0) !== value) setText(shown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  return (
-    <View style={{ flex: 1, alignItems: 'center' }}>
-      <TextInput
-        accessibilityLabel={label}
-        inputAccessoryViewID={KEYS_ID}
-        value={text}
-        onChangeText={(t) => {
-          const clean = decimal ? t.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1') : t.replace(/[^0-9]/g, '');
-          setText(clean);
-          onChange(Math.min(decimal ? 2000 : 999, parseFloat(clean) || 0));
-        }}
-        keyboardType={decimal ? 'decimal-pad' : 'number-pad'}
-        selectTextOnFocus
-        placeholder="0"
-        placeholderTextColor="#4A5260"
-        style={st.input}
-        maxLength={decimal ? 6 : 3}
-      />
-    </View>
   );
 }
 
