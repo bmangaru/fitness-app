@@ -8,6 +8,7 @@
     "production": {
       "channel": "production",
       "autoIncrement": true,
+      "node": "24.22.1",
       "ios": {
         "image": "latest"
       }
