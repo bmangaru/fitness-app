@@ -7,6 +7,17 @@ import { Best, cardioPR } from '../progress';
 import { C } from '../theme';
 import type { Exercise, SetEntry } from '../types';
 import SwipeRow from './SwipeRow';
+import { Host, KeyField } from './Keypad';
+import type { FieldKey } from '../keypad';
+
+export type CardioKeypad = {
+  isOn: (si: number, f: FieldKey) => boolean;
+  /** Text for a box: what you're typing in the active one, else the saved number. */
+  text: (si: number, f: FieldKey) => string;
+  old: (si: number, f: FieldKey) => boolean;
+  open: (si: number, f: FieldKey) => void;
+  ref: (si: number, f: FieldKey) => (v: Host | null) => void;
+};
 
 const GOLD = '#E0AE45';
 
@@ -27,6 +38,7 @@ export default function CardioRounds({
   onAdd,
   onDelete,
   onSwipe,
+  keypad,
 }: {
   exercise?: Exercise;
   sets: SetEntry[];
@@ -39,6 +51,8 @@ export default function CardioRounds({
   onAdd: () => void;
   onDelete: (si: number) => void;
   onSwipe: (active: boolean) => void;
+  /** Live workout: boxes open Lift's keypad instead of the iPhone one. */
+  keypad?: CardioKeypad;
 }) {
   const track = exercise?.track ?? defaultTrack(exercise?.equipment ?? 'treadmill');
   const level = levelLabel(exercise?.equipment);
@@ -54,22 +68,22 @@ export default function CardioRounds({
             <View style={[st.round, s.done && { backgroundColor: C.greenDeep }]}>
               {sets.length > 1 ? <Text style={st.roundLabel}>ROUND {si + 1}</Text> : null}
               <View style={st.grid}>
-                <Box label="TIME" unit="min">
-                  <TimeInput seconds={s.seconds ?? 0} onChange={(v) => onSet(si, { seconds: v })} keysId={keysId} done={s.done} />
+                <Box label="TIME" unit="min" bare={!!keypad}>
+                  {keypad ? kf(keypad, si, 'sec', 'Time', s.done, 'min') : <TimeInput seconds={s.seconds ?? 0} onChange={(v) => onSet(si, { seconds: v })} keysId={keysId} done={s.done} />}
                 </Box>
                 {track.distance ? (
-                  <Box label="DISTANCE" unit="mi">
-                    <NumInput value={s.miles ?? 0} decimal max={200} onChange={(v) => onSet(si, { miles: v })} keysId={keysId} done={s.done} label="Distance in miles" />
+                  <Box label="DISTANCE" unit="mi" bare={!!keypad}>
+                    {keypad ? kf(keypad, si, 'mi', 'Distance in miles', s.done, 'mi') : <NumInput value={s.miles ?? 0} decimal max={200} onChange={(v) => onSet(si, { miles: v })} keysId={keysId} done={s.done} label="Distance in miles" />}
                   </Box>
                 ) : null}
                 {track.level ? (
-                  <Box label={level.toUpperCase()} unit="">
-                    <NumInput value={s.level ?? 0} decimal max={100} onChange={(v) => onSet(si, { level: v })} keysId={keysId} done={s.done} label={level} />
+                  <Box label={level.toUpperCase()} unit="" bare={!!keypad}>
+                    {keypad ? kf(keypad, si, 'level', level, s.done, '') : <NumInput value={s.level ?? 0} decimal max={100} onChange={(v) => onSet(si, { level: v })} keysId={keysId} done={s.done} label={level} />}
                   </Box>
                 ) : null}
                 {track.calories ? (
-                  <Box label="CALORIES" unit="cal">
-                    <NumInput value={s.calories ?? 0} max={5000} onChange={(v) => onSet(si, { calories: v })} keysId={keysId} done={s.done} label="Calories" />
+                  <Box label="CALORIES" unit="cal" bare={!!keypad}>
+                    {keypad ? kf(keypad, si, 'cal', 'Calories', s.done, 'cal') : <NumInput value={s.calories ?? 0} max={5000} onChange={(v) => onSet(si, { calories: v })} keysId={keysId} done={s.done} label="Calories" />}
                   </Box>
                 ) : null}
               </View>
@@ -114,7 +128,33 @@ export default function CardioRounds({
   );
 }
 
-function Box({ label, unit, children }: { label: string; unit: string; children: React.ReactNode }) {
+/** A keypad box filling its row in the cardio grid. */
+function kf(k: CardioKeypad, si: number, f: FieldKey, label: string, done: boolean, unit: string) {
+  return (
+    <View>
+      <KeyField
+        unit={unit}
+        big
+        text={k.text(si, f)}
+        placeholder={f === 'sec' ? '0:00' : '—'}
+        active={k.isOn(si, f)}
+        dim={k.old(si, f) ? 'old' : done ? 'done' : undefined}
+        onPress={() => k.open(si, f)}
+        label={`Round ${si + 1} ${label}`}
+        fieldRef={k.ref(si, f)}
+      />
+    </View>
+  );
+}
+
+function Box({ label, unit, children, bare }: { label: string; unit: string; children: React.ReactNode; bare?: boolean }) {
+  if (bare)
+    return (
+      <View style={{ width: '48%', gap: 4 }}>
+        <Text style={st.boxLabel}>{label}</Text>
+        {children}
+      </View>
+    );
   return (
     <View style={{ width: '48%', gap: 4 }}>
       <Text style={st.boxLabel}>{label}</Text>

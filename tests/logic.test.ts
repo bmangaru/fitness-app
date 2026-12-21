@@ -110,3 +110,37 @@ test('cardio time is typed the way you say it', async () => {
   assert.equal(parseTime('5'), 300);
   assert.equal(parseTime(''), 0);
 });
+
+test('keypad: typing replaces, decimals, steps and time', async () => {
+  const { press, FIELDS, typedText } = await import('../src/keypad.ts');
+  const w = FIELDS.w;
+  // Typing over a prefilled 135 replaces it.
+  let r = press({ buf: '', fresh: true }, { digit: '1' }, 135, w);
+  assert.equal(r.value, 1);
+  r = press(r.typing, { digit: '4' }, r.value, w);
+  r = press(r.typing, { digit: '0' }, r.value, w);
+  assert.equal(r.value, 140);
+  // 12.5 on the way through "12."
+  let t = press({ buf: '', fresh: true }, { digit: '1' }, 0, w);
+  t = press(t.typing, { digit: '2' }, t.value, w);
+  t = press(t.typing, { dot: true }, t.value, w);
+  assert.equal(typedText(t.typing, t.value, w, String), '12.');
+  t = press(t.typing, { digit: '5' }, t.value, w);
+  assert.equal(t.value, 12.5);
+  // Reps take no decimal point.
+  const reps = press({ buf: '8', fresh: false }, { dot: true }, 8, FIELDS.r);
+  assert.equal(reps.typing.buf, '8');
+  // ±5 lb, never below 0.
+  assert.equal(press({ buf: '', fresh: true }, { step: 1 }, 135, w).value, 140);
+  assert.equal(press({ buf: '', fresh: true }, { step: -1 }, 3, w).value, 0);
+  // Rest: 230 = 2:30, ±30 s.
+  let rest = press({ buf: '', fresh: true }, { digit: '2' }, 150, FIELDS.rest);
+  rest = press(rest.typing, { digit: '3' }, rest.value, FIELDS.rest);
+  rest = press(rest.typing, { digit: '0' }, rest.value, FIELDS.rest);
+  assert.equal(rest.value, 150);
+  assert.equal(press({ buf: '', fresh: true }, { step: 1 }, 150, FIELDS.rest).value, 180);
+  // Backspace on a fresh box clears it.
+  assert.equal(press({ buf: '', fresh: true }, { back: true }, 135, w).value, 0);
+  // Distance steps by 0.1 without float noise.
+  assert.equal(press({ buf: '', fresh: true }, { step: 1 }, 1.2, FIELDS.mi).value, 1.3);
+});

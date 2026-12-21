@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, InputAccessoryView, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { endLiveRest, readLiveRest } from '../../modules/lift-rest';
@@ -8,13 +8,15 @@ import { isMusicAvailable } from '../../modules/suite-music';
 import ExercisePicker from '../components/ExercisePicker';
 import { MiniPlayer } from '../components/NowPlaying';
 import CardioRounds from '../components/CardioRounds';
+import Keypad, { Host, KeyField } from '../components/Keypad';
+import { FIELDS, FieldKey, Key, press, typedText, Typing } from '../keypad';
 import RestChip from '../components/RestChip';
 import SwipeRow from '../components/SwipeRow';
 import { Button, IconButton, Pill } from '../components/ui';
 import * as haptic from '../haptics';
 import { useNow } from '../hooks';
-import { bestFor, checkSet, clock, counts, dayLabel, fmt, nextSet, nextUp, previousFor, startingSets, stepRest, unfinishedSets } from '../logic';
-import { isCardio } from '../library';
+import { bestFor, cardioText, checkSet, clock, counts, dayLabel, fmt, nextSet, nextUp, previousFor, startingSets, stepRest, unfinishedSets } from '../logic';
+import { defaultTrack, isCardio, levelLabel } from '../library';
 import { useMusic } from '../music';
 import { bestsFor, setIsPR } from '../progress';
 import { beginRest, endRest, moveRest } from '../rest';
@@ -23,8 +25,6 @@ import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
 import type { Data, Exercise, Rest, SetEntry, Workout } from '../types';
 
-const KEYS_ID = 'lift-set-keys';
-type InputRef = React.ComponentRef<typeof TextInput>;
 
 export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   const { data, update } = useData();
@@ -38,8 +38,10 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
 
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const cardY = useRef<number[]>([]);
-  const inputs = useRef(new Map<string, InputRef>());
-  const focused = useRef<string | null>(null);
+  const [focus, setFocus] = useState<{ ei: number; si: number; f: FieldKey } | null>(null);
+  const [typing, setTyping] = useState<Typing>({ buf: '', fresh: true });
+  const fieldRefs = useRef(new Map<string, Host>());
+  const contentRef = useRef<Host>(null);
   const lastLocal = useRef(0); // when this screen last changed the rest itself
   const lastSync = useRef(0);
 
@@ -128,18 +130,19 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
 
   // ---------------- Sets ----------------
 
-  const tick = (ei: number, si: number) => {
+  /** Returns true when the set was marked done straight away (no question asked). */
+  const tick = (ei: number, si: number): boolean => {
     const set = w.exercises[ei].sets[si];
     if (set.done) {
       haptic.tap();
       editSet(ei, si, { done: false, doneAt: undefined });
       if (rest?.exerciseIndex === ei && rest.setIndex === si) stopRest();
-      return;
+      return false;
     }
     if (set.reps <= 0) {
       haptic.warn();
       Alert.alert('Add your reps first', 'Type how many reps you did, then tap ✓.');
-      return;
+      return false;
     }
     const markDone = (s: SetEntry) => {
       // A new personal record gets a bigger buzz than an ordinary tick.
@@ -154,29 +157,36 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     };
     const { heaviest } = bestFor(data.workouts, w.exercises[ei].exerciseId);
     const warn = checkSet(set, heaviest);
-    if (!warn) return markDone(set);
+    if (!warn) {
+      markDone(set);
+      return true;
+    }
     haptic.warn();
     const buttons: any[] = [{ text: 'Cancel', style: 'cancel' }];
     if (warn.swapped) buttons.push({ text: `${fmt(warn.swapped.weight)} lb × ${fmt(warn.swapped.reps)}`, onPress: () => markDone(warn.swapped!) });
     buttons.push({ text: warn.swapped ? `${fmt(set.weight)} lb × ${set.reps}` : 'Yes, keep it', onPress: () => markDone(set) });
     Alert.alert('Check this set', warn.message, buttons);
+    return false;
   };
 
   /** Cardio rounds: no typo check and no rest timer. */
-  const tickCardio = (ei: number, si: number) => {
+  const tickCardio = (ei: number, si: number): boolean => {
     const set = w.exercises[ei].sets[si];
     if (set.done) {
       haptic.tap();
-      return editSet(ei, si, { done: false, doneAt: undefined });
+      editSet(ei, si, { done: false, doneAt: undefined });
+      return false;
     }
     if (!(set.seconds ?? 0)) {
       haptic.warn();
-      return Alert.alert('Add your time first', 'Type how long you went, for example 20 for 20 minutes, then tap Done.');
+      Alert.alert('Add your time first', 'Type how long you went, for example 20 for 20 minutes, then tap Done.');
+      return false;
     }
     const best = bests.get(w.exercises[ei].exerciseId) ?? bestsFor(data.workouts, w.exercises[ei].exerciseId);
     if (setIsPR({ ...set, done: true }, best)) haptic.success();
     else haptic.tick();
     editSet(ei, si, { done: true, doneAt: Date.now() });
+    return true;
   };
 
   const addSet = (ei: number) => {
@@ -190,6 +200,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   /** Swiped away: no question asked, the swipe was the decision. */
   const deleteSet = (ei: number, si: number) => {
     haptic.thud();
+    setFocus(null);
     edit(
       (w) => ({ ...w, exercises: w.exercises.map((ex, i) => (i !== ei ? ex : { ...ex, sets: ex.sets.filter((_, j) => j !== si) })) }),
       (r) => (r && r.exerciseIndex === ei && r.setIndex > si ? { ...r, setIndex: r.setIndex - 1 } : r),
@@ -260,7 +271,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   // ---------------- Finish / cancel ----------------
 
   const finish = () => {
-    Keyboard.dismiss();
+    setFocus(null);
     const doneCount = w.exercises.reduce((n, ex) => n + ex.sets.filter(counts).length, 0);
     const open = unfinishedSets(w);
     if (!doneCount && !open) {
@@ -293,16 +304,150 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       { text: 'Cancel workout', style: 'destructive', onPress: cancelWorkout },
     ]);
 
-  // ---------------- Keyboard: ‹ › between boxes, Done ----------------
+  // ---------------- Keypad ----------------
+  // Lift's own number pad. Next walks LBS → REPS → REST; Start rest ticks the set and starts the timer.
 
-  const order: string[] = [];
-  w.exercises.forEach((ex, ei) => ex.sets.forEach((_, si) => order.push(`${ei}:${si}:w`, `${ei}:${si}:r`)));
-  const jump = (by: 1 | -1) => {
-    const i = focused.current ? order.indexOf(focused.current) : -1;
-    const key = order[i + by];
-    if (key) inputs.current.get(key)?.focus();
-    else Keyboard.dismiss();
+  const setOf = (ei: number, si: number) => w.exercises[ei]?.sets[si];
+  const here = focus && setOf(focus.ei, focus.si) ? focus : null;
+
+  const flowFor = (ei: number, si: number): FieldKey[] => {
+    const ex = exerciseOf(w.exercises[ei].exerciseId);
+    if (isCardio(ex)) {
+      const t = ex?.track ?? defaultTrack(ex?.equipment ?? 'treadmill');
+      return ['sec', ...(t.distance ? (['mi'] as const) : []), ...(t.level ? (['level'] as const) : []), ...(t.calories ? (['cal'] as const) : [])];
+    }
+    return setOf(ei, si)?.done || restFor(ex) <= 0 ? ['w', 'r'] : ['w', 'r', 'rest'];
   };
+
+  const valueAt = (ei: number, si: number, f: FieldKey): number => {
+    const s = setOf(ei, si);
+    if (!s) return 0;
+    switch (f) {
+      case 'w': return s.weight;
+      case 'r': return s.reps;
+      case 'rest': return restFor(exerciseOf(w.exercises[ei].exerciseId));
+      case 'sec': return s.seconds ?? 0;
+      case 'mi': return s.miles ?? 0;
+      case 'level': return s.level ?? 0;
+      case 'cal': return s.calories ?? 0;
+    }
+  };
+
+  const saveAt = (ei: number, si: number, f: FieldKey, v: number) => {
+    if (f === 'rest') {
+      const ex = exerciseOf(w.exercises[ei].exerciseId);
+      return ex && editExercise(ex.id, { restSec: v });
+    }
+    const key = ({ w: 'weight', r: 'reps', sec: 'seconds', mi: 'miles', level: 'level', cal: 'calories' } as const)[f];
+    editSet(ei, si, { [key]: v } as Partial<SetEntry>);
+  };
+
+  const show = (f: FieldKey, v: number) => (f === 'rest' || f === 'sec' ? clock(v) : f === 'cal' || f === 'r' ? String(Math.round(v)) : fmt(v));
+
+  const openField = (ei: number, si: number, f: FieldKey) => {
+    setOpenChip(null);
+    const moved = !here || here.ei !== ei || here.si !== si;
+    setFocus({ ei, si, f });
+    setTyping({ buf: '', fresh: true });
+    if (moved) bringIntoView(`${ei}:${si}:${f === 'rest' ? 'r' : f}`);
+  };
+
+  /** Keep the box you're typing in above the keypad (after the keypad has slid in). */
+  const bringIntoView = (key: string) =>
+    setTimeout(() => {
+      const target = fieldRefs.current.get(key);
+      const content = contentRef.current;
+      if (!target || !content) return;
+      target.measureLayout(
+        content,
+        (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - 150), animated: true }),
+        () => {},
+      );
+    }, 80);
+
+  const onKey = (k: Key) => {
+    if (!here) return;
+    const spec = FIELDS[here.f];
+    const r = press(typing, k, valueAt(here.ei, here.si, here.f), spec);
+    setTyping(r.typing);
+    saveAt(here.ei, here.si, here.f, r.value);
+  };
+
+  /** The next set still to do: in this exercise first, then the ones after it. */
+  const nextOpenSet = (ei: number, si: number, sameExercise: boolean) => {
+    for (let e = ei; e < w.exercises.length; e++) {
+      if (sameExercise && e !== ei) break;
+      const sets = w.exercises[e].sets;
+      for (let j = e === ei ? si + 1 : 0; j < sets.length; j++) if (!sets[j].done) return { ei: e, si: j };
+    }
+    return null;
+  };
+
+  const onAction = () => {
+    if (!here) return;
+    const flow = flowFor(here.ei, here.si);
+    const at = flow.indexOf(here.f);
+    if (at >= 0 && at < flow.length - 1) return openField(here.ei, here.si, flow[at + 1]);
+    const set = setOf(here.ei, here.si);
+    if (set && !set.done) {
+      const cardio = isCardio(exerciseOf(w.exercises[here.ei].exerciseId));
+      const ok = cardio ? tickCardio(here.ei, here.si) : tick(here.ei, here.si);
+      if (!ok) {
+        // Missing reps: go back to them. A typo question: get out of the way.
+        if (!cardio && set.reps <= 0) openField(here.ei, here.si, 'r');
+        else setFocus(null);
+        return;
+      }
+      const next = nextOpenSet(here.ei, here.si, true);
+      if (next) openField(next.ei, next.si, flowFor(next.ei, next.si)[0]);
+      else setFocus(null);
+      return;
+    }
+    const next = nextOpenSet(here.ei, here.si, false);
+    if (next) openField(next.ei, next.si, flowFor(next.ei, next.si)[0]);
+    else setFocus(null);
+  };
+
+  const fieldText = (ei: number, si: number, f: FieldKey) => {
+    const v = valueAt(ei, si, f);
+    if (here && here.ei === ei && here.si === si && here.f === f) return typedText(typing, v, FIELDS[f], (n) => show(f, n));
+    return v ? show(f, v) : '';
+  };
+  const isOld = (ei: number, si: number, f: FieldKey) => !!here && here.ei === ei && here.si === si && here.f === f && typing.fresh && !!valueAt(ei, si, f);
+  const refFor = (key: string) => (v: Host | null) => {
+    if (v) fieldRefs.current.set(key, v);
+    else fieldRefs.current.delete(key);
+  };
+
+  const keypad = (() => {
+    if (!here) return null;
+    const ex = exerciseOf(w.exercises[here.ei].exerciseId);
+    const cardio = isCardio(ex);
+    const flow = flowFor(here.ei, here.si);
+    const set = setOf(here.ei, here.si)!;
+    const last = flow.indexOf(here.f) === flow.length - 1;
+    const prev = previousFor(data.workouts, w.exercises[here.ei].exerciseId);
+    const p = prev[here.si] ?? prev[prev.length - 1];
+    const lvl = levelLabel(ex?.equipment);
+    const label = (f: FieldKey) => (f === 'level' ? lvl.toUpperCase() : FIELDS[f].label);
+    let hint = p ? `Last time ${cardio ? cardioText(p, lvl.toLowerCase()) : `${fmt(p.weight)} × ${p.reps}`}` : 'First time';
+    if (here.f === 'rest') hint = `${ex?.name ?? 'Exercise'} rest · 230 = 2:30`;
+    else if (here.f === 'sec') hint = '2030 = 20:30';
+    const action = !last || set.done ? { label: 'Next', kind: 'next' as const } : here.f === 'rest' ? { label: 'Start rest', kind: 'go' as const } : { label: 'Done', kind: 'go' as const };
+    return (
+      <Keypad
+        spec={FIELDS[here.f]}
+        title={`${cardio ? 'ROUND' : 'SET'} ${here.si + 1} · `}
+        flow={flow.map((f) => ({ label: label(f), on: f === here.f }))}
+        hint={hint}
+        big={here.f === 'rest' ? fieldText(here.ei, here.si, 'rest') || '0:00' : undefined}
+        action={action}
+        onKey={onKey}
+        onAction={onAction}
+        onHide={() => setFocus(null)}
+      />
+    );
+  })();
 
   const restLeft = rest ? Math.max(0, Math.ceil((rest.endsAt - now) / 1000)) : 0;
 
@@ -333,8 +478,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         onScrollBeginDrag={() => setOpenChip(null)}
         contentContainerStyle={{ padding: 20, paddingTop: 4, paddingBottom: 40, gap: 16 }}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
       >
+        <View ref={contentRef} style={{ gap: 16 }}>
         <Pressable onPress={rename} accessibilityRole="button" accessibilityLabel="Rename workout">
           <Text style={{ color: C.text, fontSize: 30, fontWeight: '700' }}>{w.name}</Text>
           <Text style={{ color: C.sub, fontSize: 14 }}>{dayLabel(w.startedAt)}</Text>
@@ -376,7 +521,13 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                   previous={previous}
                   best={best}
                   live
-                  keysId={KEYS_ID}
+                  keypad={{
+                    isOn: (si, f) => !!here && here.ei === ei && here.si === si && here.f === f,
+                    text: (si, f) => fieldText(ei, si, f),
+                    old: (si, f) => isOld(ei, si, f),
+                    open: (si, f) => openField(ei, si, f),
+                    ref: (si, f) => refFor(`${ei}:${si}:${f}`),
+                  }}
                   onSet={(si, patch) => editSet(ei, si, patch)}
                   onDone={(si) => tickCardio(ei, si)}
                   onAdd={() => addSet(ei)}
@@ -407,29 +558,35 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                       <Text style={{ flex: 1, color: '#6B7482', fontSize: 14 }} numberOfLines={1}>
                         {p ? `${fmt(p.weight)} × ${p.reps}` : '—'}
                       </Text>
-                      <NumInput
-                        id={`${ei}:${si}:w`}
-                        value={s.weight}
-                        decimal
-                        width={74}
-                        done={s.done}
-                        onChange={(v) => editSet(ei, si, { weight: v })}
-                        label={`Set ${si + 1} pounds`}
-                        inputs={inputs.current}
-                        focused={focused}
-                      />
-                      <NumInput
-                        id={`${ei}:${si}:r`}
-                        value={s.reps}
-                        width={60}
-                        done={s.done}
-                        onChange={(v) => editSet(ei, si, { reps: v })}
-                        label={`Set ${si + 1} reps`}
-                        inputs={inputs.current}
-                        focused={focused}
-                      />
+                      <View style={{ width: 74, alignItems: 'center' }}>
+                        <KeyField
+                          width={66}
+                          text={fieldText(ei, si, 'w')}
+                          placeholder="0"
+                          active={!!here && here.ei === ei && here.si === si && here.f === 'w'}
+                          dim={isOld(ei, si, 'w') ? 'old' : s.done ? 'done' : undefined}
+                          onPress={() => openField(ei, si, 'w')}
+                          label={`Set ${si + 1} pounds`}
+                          fieldRef={refFor(`${ei}:${si}:w`)}
+                        />
+                      </View>
+                      <View style={{ width: 60, alignItems: 'center' }}>
+                        <KeyField
+                          width={52}
+                          text={fieldText(ei, si, 'r')}
+                          placeholder="0"
+                          active={!!here && here.ei === ei && here.si === si && here.f === 'r'}
+                          dim={isOld(ei, si, 'r') ? 'old' : s.done ? 'done' : undefined}
+                          onPress={() => openField(ei, si, 'r')}
+                          label={`Set ${si + 1} reps`}
+                          fieldRef={refFor(`${ei}:${si}:r`)}
+                        />
+                      </View>
                       <Pressable
-                        onPress={() => tick(ei, si)}
+                        onPress={() => {
+                          if (here?.ei === ei && here.si === si) setFocus(null);
+                          tick(ei, si);
+                        }}
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: s.done }}
                         accessibilityLabel={`Set ${si + 1} done`}
@@ -466,90 +623,23 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
           kind="secondary"
           onPress={() => {
             haptic.tap();
+            setFocus(null);
             setPicking(true);
           }}
         />
         <Button label="Cancel workout" kind="danger" onPress={confirmCancel} />
+        </View>
       </ScrollView>
 
-      {isMusicAvailable ? (
-        <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
-          <MiniPlayer state={music.state} playlist={playlist} onControl={music.control} onStart={() => music.play(playlist)} onOpen={() => nav.open({ name: 'music' })} />
-        </View>
-      ) : null}
-
-      <InputAccessoryView nativeID={KEYS_ID} backgroundColor="#1A1F27">
-        <View style={st.keysBar}>
-          <Pressable onPress={() => jump(-1)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Previous box" style={st.keysArrow}>
-            <Ionicons name="chevron-back" size={22} color={C.text} />
-          </Pressable>
-          <Pressable onPress={() => jump(1)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Next box" style={st.keysArrow}>
-            <Ionicons name="chevron-forward" size={22} color={C.text} />
-          </Pressable>
-          <View style={{ flex: 1 }} />
-          <Pressable onPress={() => Keyboard.dismiss()} hitSlop={8} accessibilityRole="button" style={{ paddingHorizontal: 12 }}>
-            <Text style={{ color: C.blue, fontSize: 17, fontWeight: '700' }}>Done</Text>
-          </Pressable>
-        </View>
-      </InputAccessoryView>
+      {keypad ??
+        (isMusicAvailable ? (
+          <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
+            <MiniPlayer state={music.state} playlist={playlist} onControl={music.control} onStart={() => music.play(playlist)} onOpen={() => nav.open({ name: 'music' })} />
+          </View>
+        ) : null)}
 
       <ExercisePicker visible={picking} exclude={w.exercises.map((e) => e.exerciseId)} onClose={() => setPicking(false)} onPick={addExercises} />
     </SafeAreaView>
-  );
-}
-
-/** A number box that lets you type "12." on the way to "12.5". Tapping selects it, so you can just type over. */
-function NumInput({
-  id,
-  value,
-  onChange,
-  decimal = false,
-  width,
-  done,
-  label,
-  inputs,
-  focused,
-}: {
-  id: string;
-  value: number;
-  onChange: (v: number) => void;
-  decimal?: boolean;
-  width: number;
-  done: boolean;
-  label: string;
-  inputs: Map<string, InputRef>;
-  focused: React.MutableRefObject<string | null>;
-}) {
-  const shown = value ? String(value) : '';
-  const [text, setText] = useState(shown);
-  useEffect(() => {
-    if ((parseFloat(text) || 0) !== value) setText(shown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  return (
-    <View style={{ width, alignItems: 'center' }}>
-      <TextInput
-        ref={(r) => {
-          if (r) inputs.set(id, r);
-          else inputs.delete(id);
-        }}
-        onFocus={() => (focused.current = id)}
-        inputAccessoryViewID={KEYS_ID}
-        accessibilityLabel={label}
-        value={text}
-        onChangeText={(t) => {
-          const clean = decimal ? t.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1') : t.replace(/[^0-9]/g, '');
-          setText(clean);
-          onChange(Math.min(decimal ? 2000 : 999, parseFloat(clean) || 0));
-        }}
-        keyboardType={decimal ? 'decimal-pad' : 'number-pad'}
-        selectTextOnFocus
-        placeholder="0"
-        placeholderTextColor="#4A5260"
-        style={[st.input, { width: width - 8 }, done && { backgroundColor: 'transparent' }]}
-        maxLength={decimal ? 6 : 3}
-      />
-    </View>
   );
 }
 
@@ -574,6 +664,4 @@ const st = StyleSheet.create({
   check: { width: 30, height: 30, borderRadius: 9, borderWidth: 1.5, borderColor: '#3A424E', alignItems: 'center', justifyContent: 'center' },
   addSet: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, borderRadius: 12, backgroundColor: C.line, marginTop: 8 },
   pr: { color: '#0E1116', backgroundColor: '#E0AE45', fontSize: 9, fontWeight: '900', borderRadius: 4, paddingHorizontal: 3, alignSelf: 'flex-start', overflow: 'hidden', marginTop: 1 },
-  keysBar: { flexDirection: 'row', alignItems: 'center', height: 46, paddingHorizontal: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#2A313B' },
-  keysArrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });
