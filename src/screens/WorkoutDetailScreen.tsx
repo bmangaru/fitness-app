@@ -1,0 +1,102 @@
+import React from 'react';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import type { Nav } from '../../App';
+import { Button, Card, GroupBadge, SectionLabel, Stat, TopBar } from '../components/ui';
+import { dayLabel, duration, est1RM, fmt, setVolume, workoutStats } from '../logic';
+import { useData } from '../store';
+import { C } from '../theme';
+
+export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav }) {
+  const { data, update } = useData();
+  const w = data.workouts.find((x) => x.id === id);
+
+  if (!w) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
+        <TopBar onBack={() => nav.back()} title="Workout" />
+      </SafeAreaView>
+    );
+  }
+  const stats = workoutStats(w);
+  const time = new Date(w.startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+  const editNote = () =>
+    Alert.prompt('Workout note', 'How did it go?', (t) => update((d) => ({ ...d, workouts: d.workouts.map((x) => (x.id === id ? { ...x, note: t.trim() } : x)) })), 'plain-text', w.note);
+
+  const rename = () =>
+    Alert.prompt('Workout name', undefined, (t) => t.trim() && update((d) => ({ ...d, workouts: d.workouts.map((x) => (x.id === id ? { ...x, name: t.trim() } : x)) })), 'plain-text', w.name);
+
+  const remove = () =>
+    Alert.alert('Delete this workout?', `${w.name} on ${dayLabel(w.startedAt)} will be removed. This can't be undone.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          nav.back();
+          update((d) => ({ ...d, workouts: d.workouts.filter((x) => x.id !== id) }));
+        },
+      },
+    ]);
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
+      <TopBar onBack={() => nav.back()} />
+      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 0, paddingBottom: 40, gap: 16 }}>
+        <Pressable onPress={rename} accessibilityRole="button" accessibilityLabel="Rename workout">
+          <Text style={{ color: C.text, fontSize: 30, fontWeight: '700' }}>{w.name}</Text>
+          <Text style={{ color: C.sub, fontSize: 14 }}>
+            {dayLabel(w.startedAt)} · {time}
+          </Text>
+        </Pressable>
+
+        <Card style={{ padding: 18, flexDirection: 'row', gap: 12 }}>
+          <Stat value={duration(stats.seconds)} label="Time" />
+          <Stat value={String(stats.sets)} label="Sets" />
+          <Stat value={`${fmt(stats.volume)} lb`} label="Volume" color={C.green} />
+        </Card>
+
+        <Pressable onPress={editNote} accessibilityRole="button" accessibilityLabel="Edit note">
+          <Card style={{ padding: 16, gap: 4 }}>
+            <Text style={{ color: C.sub, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 }}>NOTE</Text>
+            <Text style={{ color: w.note ? C.text : '#6B7482', fontSize: 15, lineHeight: 21 }}>{w.note || 'Add a note about this workout'}</Text>
+          </Card>
+        </Pressable>
+
+        {w.exercises.map((we, i) => {
+          const ex = data.exercises.find((e) => e.id === we.exerciseId);
+          return (
+            <Card key={we.exerciseId + i} style={{ padding: 14, gap: 6 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 }}>
+                <GroupBadge group={ex?.group ?? 'other'} />
+                <Text style={{ color: C.text, fontSize: 17, fontWeight: '700', flex: 1 }}>{ex?.name ?? 'Deleted exercise'}</Text>
+              </View>
+              <View style={{ flexDirection: 'row' }}>
+                {['SET', 'LBS', 'REPS', 'VOL', '1RM'].map((h, k) => (
+                  <Text key={h} style={{ flex: k === 0 ? 0.6 : 1, color: C.sub, fontSize: 12, fontWeight: '700', letterSpacing: 0.6, textAlign: k === 0 ? 'left' : 'right' }}>
+                    {h}
+                  </Text>
+                ))}
+              </View>
+              {we.sets.map((s, si) => (
+                <View key={si} style={{ flexDirection: 'row', paddingVertical: 4 }}>
+                  <Text style={{ flex: 0.6, color: C.text, fontWeight: '700' }}>{si + 1}</Text>
+                  <Text style={{ flex: 1, color: C.text, textAlign: 'right' }}>{fmt(s.weight)}</Text>
+                  <Text style={{ flex: 1, color: C.text, textAlign: 'right' }}>{s.reps}</Text>
+                  <Text style={{ flex: 1, color: C.sub, textAlign: 'right' }}>{fmt(setVolume(s))}</Text>
+                  <Text style={{ flex: 1, color: C.sub, textAlign: 'right' }}>{fmt(est1RM(s))}</Text>
+                </View>
+              ))}
+            </Card>
+          );
+        })}
+
+        <View style={{ gap: 8, marginTop: 8 }}>
+          <SectionLabel>Tap the name or note to edit</SectionLabel>
+          <Button label="Delete workout" kind="danger" onPress={remove} />
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

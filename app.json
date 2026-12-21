@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Lift",
+    "slug": "lift",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0E1116",
+    "ios": {
+      "bundleIdentifier": "com.brianmangaru.lift",
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppleMusicUsageDescription": "Lift plays your music playlist while you work out.",
+        "NSPhotoLibraryUsageDescription": "Lift doesn't use your photos. This is required by a system library the app includes."
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.brianmangaru.music"
+        ]
+      },
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
+      }
+    },
+    "plugins": [
+      "expo-notifications"
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "owner": "bsmangaru"
+  }
+}
