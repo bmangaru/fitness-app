@@ -102,6 +102,8 @@ export type SyncState = {
   removed: string[];
   lastSentAt: number | null;
   lastError: string | null;
+  /** Secret this phone sends with every update; the sheet locks to it on first contact. */
+  key?: string;
 };
 
 export type Data = {

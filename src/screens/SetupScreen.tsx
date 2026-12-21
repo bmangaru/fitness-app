@@ -10,7 +10,7 @@ import MuscleBadge from '../components/MuscleIcon';
 import { Card, Chip, Divider, SectionLabel, TopBar, s as ui } from '../components/ui';
 import { ago, clock } from '../logic';
 import * as haptic from '../haptics';
-import { looksLikeScriptUrl, queueAll } from '../sync';
+import { looksLikeScriptUrl, makeKey, queueAll } from '../sync';
 import { syncNow } from '../useSheetSync';
 import { setWeeklyGoal } from '../progress';
 import { allowNotifications } from '../rest';
@@ -255,7 +255,7 @@ function SheetSection() {
     }
     haptic.success();
     // A new sheet gets everything; the same sheet just keeps going.
-    update((d) => ({ ...d, sync: url === d.sync.url ? d.sync : { ...queueAll(d), url } }));
+    update((d) => ({ ...d, sync: url === d.sync.url ? d.sync : { ...queueAll(d), url, key: d.sync.key ?? makeKey() } }));
     setHelp(false);
   };
 
@@ -331,7 +331,7 @@ function SheetSection() {
               </Text>
             ))}
             <Text style={{ color: C.faint, fontSize: 12, lineHeight: 17 }}>
-              Your workouts go straight from this phone to your sheet. One tab per exercise, newest at the top. Edits and deletes in the app follow along; the sheet never changes the app. Keep the link private.
+              Your workouts go straight from this phone to your sheet. One tab per exercise, newest at the top. Edits and deletes in the app follow along; the sheet never changes the app. The sheet locks to this phone with a secret key, so the link alone can't write to it.
             </Text>
           </View>
         ) : null}

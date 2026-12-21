@@ -82,6 +82,14 @@ export function queueAll(data: Data): SyncState {
   return { ...data.sync, pending: data.workouts.filter((w) => w.finishedAt != null).map((w) => w.id), lastError: null };
 }
 
+/** A random secret for this phone. The sheet only accepts updates that carry it. */
+export function makeKey() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let k = '';
+  for (let i = 0; i < 32; i++) k += abc[Math.floor(Math.random() * abc.length)];
+  return k + Date.now().toString(36);
+}
+
 export function looksLikeScriptUrl(url: string) {
   return /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url.trim());
 }
@@ -105,7 +113,7 @@ export async function sendBatch(data: Data, timeoutMs = 25000): Promise<SendResu
     const res = await fetch(url.trim(), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ app: 'lift', v: 1, workouts, removed: gone }),
+      body: JSON.stringify({ app: 'lift', v: 1, key: data.sync.key ?? '', workouts, removed: gone }),
       signal: ctrl.signal,
     });
     const text = await res.text();
@@ -115,7 +123,12 @@ export async function sendBatch(data: Data, timeoutMs = 25000): Promise<SendResu
     } catch {
       return { sent: [], removed: [], error: text.includes('<html') ? 'The link opened a web page, not the script. Check it ends in /exec and access is "Anyone".' : 'The sheet sent back something unexpected.' };
     }
-    if (!body.ok) return { sent: [], removed: [], error: body.error ?? 'The sheet said no.' };
+    if (!body.ok)
+      return {
+        sent: [],
+        removed: [],
+        error: body.error === 'wrong key' ? 'This sheet is locked to another phone. To reset it, run resetLiftKey in the sheet\'s Apps Script.' : body.error ?? 'The sheet said no.',
+      };
     // Ids that no longer exist in the app also leave the queue.
     return { sent: ids, removed: gone, error: null };
   } catch (e) {

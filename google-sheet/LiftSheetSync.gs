@@ -8,6 +8,10 @@
  *      Execute as: Me.  Who has access: Anyone.  Deploy, and allow access.
  *   4. Copy the Web app URL (ends in /exec) and paste it in Lift → Setup → Google Sheet.
  *
+ * Security: the first time Lift connects, the sheet saves this phone's secret key and
+ * from then on ignores anything without it. New phone or reinstalled Lift? In this editor,
+ * pick resetLiftKey in the function menu at the top, click Run, then Connect again in Lift.
+ *
  * If you change this script later: Deploy → Manage deployments → edit (pencil) →
  * Version: New version → Deploy. The URL stays the same.
  *
@@ -52,6 +56,7 @@ function doPost(e) {
     lock.waitLock(25000);
     var body = JSON.parse(e.postData.contents);
     if (body.app !== 'lift') return reply({ ok: false, error: 'Not from Lift.' });
+    if (!checkKey(body.key)) return reply({ ok: false, error: 'wrong key' });
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var touched = {};
 
@@ -79,6 +84,24 @@ function doPost(e) {
   } finally {
     try { lock.releaseLock(); } catch (x) {}
   }
+}
+
+/** The first phone to connect sets the key; after that it has to match. */
+function checkKey(key) {
+  if (!key || String(key).length < 20) return false;
+  var props = PropertiesService.getScriptProperties();
+  var saved = props.getProperty('LIFT_KEY');
+  if (!saved) {
+    props.setProperty('LIFT_KEY', String(key));
+    return true;
+  }
+  return saved === String(key);
+}
+
+/** Run this from the editor to let a new phone connect (the next one to send gets locked in). */
+function resetLiftKey() {
+  PropertiesService.getScriptProperties().deleteProperty('LIFT_KEY');
+  Logger.log('Key cleared. Tap Connect in Lift.');
 }
 
 /** Opening the link in a browser just says it's working. */
