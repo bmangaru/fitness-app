@@ -9,7 +9,7 @@
     "backgroundColor": "#0E1116",
     "ios": {
       "bundleIdentifier": "com.brianmangaru.lift",
-      "appleTeamId": "YOUR_TEAM_ID",
+      "appleTeamId": "2QT89FAU2Y",
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
