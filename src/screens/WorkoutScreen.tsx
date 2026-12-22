@@ -10,6 +10,7 @@ import { isMusicAvailable } from '../../modules/suite-music';
 import { MiniPlayer } from '../components/NowPlaying';
 import { Button, Card, Divider, PageHeader, SectionLabel, s as ui } from '../components/ui';
 import { useNow } from '../hooks';
+import { firstSets } from '../plan';
 import { ago, cardioText, clock, counts, fmt, paceOf, paceText, previousFor, startWorkout } from '../logic';
 import { isCardio, levelLabel } from '../library';
 import { useMusic } from '../music';
@@ -40,7 +41,7 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
     }
     haptic.tap();
     allowNotifications(); // asked once, the first time, for the rest timer alerts
-    update((d) => ({ ...d, active: startWorkout(d, name, routineId, exerciseIds), rest: null }));
+    update((d) => ({ ...d, active: startWorkout(d, name, routineId, exerciseIds, Date.now(), (id) => firstSets(d, id)), rest: null }));
     nav.open({ name: 'active' });
   };
 

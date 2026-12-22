@@ -5,13 +5,14 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo start --ios",
-    "test": "node --experimental-strip-types --no-warnings --import ./tests/ts-resolve.mjs --test tests/logic.test.ts tests/progress.test.ts"
+    "test": "node --experimental-strip-types --no-warnings --import ./tests/ts-resolve.mjs --test tests/logic.test.ts tests/progress.test.ts tests/plan.test.ts tests/backup.test.ts"
   },
   "dependencies": {
     "@bacons/apple-targets": "5.0.0",
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.4",
+    "expo-file-system": "~58.0.18",
     "expo-haptics": "~58.0.8",
     "expo-notifications": "~58.1.12",
     "expo-sharing": "~58.0.24",

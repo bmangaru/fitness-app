@@ -55,7 +55,12 @@ export default function HistoryScreen({ bottomInset, nav }: { bottomInset: numbe
                         <Text style={{ color: C.text, fontSize: 22, fontWeight: '700' }}>{d.getDate()}</Text>
                       </View>
                       <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[ui.rowText, { fontWeight: '700' }]}>{w.name}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={[ui.rowText, { fontWeight: '700', flexShrink: 1 }]} numberOfLines={1}>
+                            {w.name}
+                          </Text>
+                          {w.offDay ? <Ionicons name="moon" size={13} color={C.purple} accessibilityLabel="Off day" /> : null}
+                        </View>
                         <Text style={ui.rowSub}>
                           {duration(st.seconds)} · {st.sets} sets · {fmt(st.volume)} lb{w.manual ? ' · added' : ''}
                         </Text>

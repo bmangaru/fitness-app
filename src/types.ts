@@ -21,7 +21,14 @@ export type Exercise = {
   restSec: number | null;
   /** Cardio only: which fields it logs besides time. */
   track?: Track;
+  /** Rep range for "Try today" (default 8–12) and how much weight goes on when you move up (default 5 lb). */
+  repMin?: number;
+  repMax?: number;
+  step?: number;
 };
+
+/** How an exercise felt, asked after its last set. Skipping counts as 'right'. */
+export type Feel = 'easy' | 'right' | 'pushed' | 'much';
 
 export type Routine = {
   id: string;
@@ -46,6 +53,8 @@ export type SetEntry = {
 export type WorkoutExercise = {
   exerciseId: string;
   sets: SetEntry[];
+  /** Your answer to "How was it?". Missing = not asked or skipped (counts as Just right). */
+  feel?: Feel;
 };
 
 export type Workout = {
@@ -60,6 +69,8 @@ export type Workout = {
   exercises: WorkoutExercise[];
   /** Added afterwards ("Add a past workout"). Counts for workouts, streaks and volume, never for PRs. */
   manual?: boolean;
+  /** "Off day" switched on: targets match last time, and nothing that day lowers the plan. */
+  offDay?: boolean;
 };
 
 /** The rest countdown under a set that was just ticked. */
@@ -88,6 +99,10 @@ export type Settings = {
   streakSaver: boolean;
   monthlyAlerts: boolean;
   reminder: Reminder;
+  /** "Getting back in" switched on in Setup (ms). null = only after 3+ weeks off. */
+  comebackSince: number | null;
+  /** When a backup was last saved (ms), or null. */
+  lastBackupAt: number | null;
 };
 
 /** Medals earned so far: { [medalId]: { tierIndex, dates: [ISO per tier] } }. Only used to spot new tiers. */

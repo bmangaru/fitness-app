@@ -1,15 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
+import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
+import * as Sharing from 'expo-sharing';
 import * as Updates from 'expo-updates';
 import React, { useEffect, useState } from 'react';
-import { ActionSheetIOS, AppState, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActionSheetIOS, Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { Group, Row } from '../components/SettingsList';
 import { TopBar } from '../components/ui';
 import * as haptic from '../haptics';
-import { clock } from '../logic';
+import { backupName, makeBackup, readBackup } from '../backup';
+import { ago, clock, dayLabel } from '../logic';
 import { setWeeklyGoal } from '../progress';
 import { useData } from '../store';
 import { C } from '../theme';
@@ -54,6 +57,59 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
     } else Linking.openSettings();
   };
 
+  // ---------------- Backup ----------------
+
+  const saveBackup = async () => {
+    haptic.tap();
+    try {
+      const file = new File(Paths.cache, backupName());
+      if (file.exists) file.delete();
+      file.create();
+      await file.write(makeBackup(data));
+      if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing isn’t available on this phone.');
+      // The share sheet's "Save to Files" puts it in iCloud Drive.
+      await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'Save your Lift backup' });
+      update((d) => ({ ...d, settings: { ...d.settings, lastBackupAt: Date.now() } }));
+    } catch (e: any) {
+      haptic.warn();
+      Alert.alert('Couldn’t save the backup', e?.message ?? 'Try again.');
+    }
+  };
+
+  const restoreBackup = async () => {
+    haptic.tap();
+    try {
+      const picked = await File.pickFileAsync({ mimeTypes: ['application/json', 'text/plain'] });
+      if (picked.canceled || !picked.result) return;
+      const r = readBackup(await picked.result.text(), data);
+      if (data.active) return Alert.alert('Finish your workout first', 'A workout is in progress. Finish or cancel it, then restore.');
+      Alert.alert(
+        'Replace everything with this backup?',
+        `Saved ${r.savedAt ? dayLabel(r.savedAt) : 'earlier'} · ${r.workouts} workout${r.workouts === 1 ? '' : 's'}.\n\nWhat’s in Lift now (${data.workouts.length} workout${data.workouts.length === 1 ? '' : 's'}) will be replaced. Your Google Sheet connection stays as it is.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Replace',
+            style: 'destructive',
+            onPress: () => {
+              haptic.success();
+              update(() => r.data);
+              nav.home();
+            },
+          },
+        ],
+      );
+    } catch (e: any) {
+      haptic.warn();
+      Alert.alert('Couldn’t restore', e?.message ?? 'Try again.');
+    }
+  };
+
+  const toggleComeback = (on: boolean) => {
+    haptic.tap();
+    update((d) => ({ ...d, settings: { ...d.settings, comebackSince: on ? Date.now() : null } }));
+  };
+
   const sync = data.sync;
   const waiting = sync.pending.length + sync.removed.length;
   const sheetStatus = !sync.url ? 'Off' : sync.lastError ? 'Needs a look' : waiting ? 'Sending…' : 'Up to date';
@@ -96,6 +152,17 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
           />
         </Group>
 
+        <Group label="PROGRESS" note="Lifts start getting back in by themselves after 3 weeks off. Switch it on to start now: 4 lighter sessions per exercise, then back to normal.">
+          <Row
+            icon="sunny-outline"
+            color="#3FD0C9"
+            bg="#10302E"
+            title="Getting back in"
+            sub={s.comebackSince ? `Since ${dayLabel(s.comebackSince)}` : undefined}
+            right={<Switch value={!!s.comebackSince} onValueChange={toggleComeback} trackColor={{ true: '#3FD0C9' }} accessibilityLabel="Getting back in" />}
+          />
+        </Group>
+
         <Group label="LIBRARY">
           <Row icon="list" color={C.orange} bg={C.orangeDeep} title="Routines" value={String(data.routines.length)} onPress={() => nav.open({ name: 'routines' })} />
           <Row icon="barbell-outline" color={C.orange} bg={C.orangeDeep} title="Exercises" value={String(data.exercises.length)} onPress={() => nav.open({ name: 'exercises' })} />
@@ -117,6 +184,11 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
             }
             onPress={() => nav.open({ name: 'sheet' })}
           />
+        </Group>
+
+        <Group label="BACKUP" note="Save a backup to iCloud Drive with “Save to Files”. Restoring replaces what’s in Lift; your Google Sheet link isn’t in the file.">
+          <Row icon="cloud-upload-outline" color={C.blue} bg={C.blueDeep} title="Save a backup" value={s.lastBackupAt ? ago(s.lastBackupAt) : 'Never'} onPress={saveBackup} />
+          <Row icon="cloud-download-outline" color={C.blue} bg={C.blueDeep} title="Restore from a backup" onPress={restoreBackup} />
         </Group>
 
         <Text style={{ color: '#6B7482', fontSize: 12, textAlign: 'center', lineHeight: 18 }}>

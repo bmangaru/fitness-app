@@ -3,6 +3,7 @@ import { Alert, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import ExerciseForm from '../components/ExerciseForm';
+import RepRange from '../components/RepRange';
 import { Button, Chip, Field, SectionLabel, TopBar, s as ui } from '../components/ui';
 import { clock, newId } from '../logic';
 import { useData } from '../store';
@@ -72,6 +73,13 @@ export default function ExerciseEditor({ id, nav }: { id: string | null; nav: Na
             ))}
           </View>
         </View>}
+
+        {draft.muscle === 'cardio' ? null : (
+          <View style={{ gap: 8 }}>
+            <SectionLabel>Rep range</SectionLabel>
+            <RepRange value={draft} onChange={(v) => setDraft({ ...draft, ...v })} />
+          </View>
+        )}
 
         <Button label="Save" onPress={save} />
         {existing ? <Button label="Delete exercise" kind="danger" onPress={remove} /> : null}

@@ -8,6 +8,8 @@ import CardioRounds from '../components/CardioRounds';
 import DeleteWorkoutSheet from '../components/DeleteWorkoutSheet';
 import Keypad, { Host, KeyField, useKeyTyping } from '../components/Keypad';
 import MuscleBadge from '../components/MuscleIcon';
+import Face from '../components/Face';
+import { feelLabel } from '../plan';
 import SwipeRow from '../components/SwipeRow';
 import { Card, Stat, TopBar } from '../components/ui';
 import * as haptic from '../haptics';
@@ -168,6 +170,12 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
               {dayLabel(w.startedAt)}
               {w.manual ? ' · added afterwards' : ` · ${time}`} · {duration(stats.seconds)}
             </Text>
+            {w.offDay ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                <Ionicons name="moon" size={13} color={C.purple} />
+                <Text style={{ color: C.purple, fontSize: 13, fontWeight: '600' }}>Off day</Text>
+              </View>
+            ) : null}
           </Pressable>
 
           {editing ? null : (
@@ -199,6 +207,12 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
                   <Text style={{ color: C.text, fontSize: 17, fontWeight: '700', flex: 1 }} numberOfLines={1}>
                     {ex?.name ?? 'Deleted exercise'}
                   </Text>
+                  {we.feel && !editing ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }} accessibilityLabel={`Felt ${feelLabel(we.feel)}`}>
+                      <Face id={we.feel} size={22} />
+                      <Text style={{ color: C.sub, fontSize: 12, fontWeight: '600' }}>{feelLabel(we.feel)}</Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 {cardio ? (

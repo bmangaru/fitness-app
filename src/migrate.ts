@@ -10,6 +10,8 @@ export const DEFAULT_SETTINGS: Settings = {
   streakSaver: true,
   monthlyAlerts: true,
   reminder: { on: false, days: [1, 3, 5], minute: 17 * 60 },
+  comebackSince: null,
+  lastBackupAt: null,
 };
 
 const ROUTINES = [

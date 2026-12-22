@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
-import { endLiveRest, readLiveRest } from '../../modules/lift-rest';
+import { answerLiveRest, endLiveRest, readLiveRest } from '../../modules/lift-rest';
 import { isMusicAvailable } from '../../modules/suite-music';
 import ExercisePicker from '../components/ExercisePicker';
 import { MiniPlayer } from '../components/NowPlaying';
@@ -13,11 +13,14 @@ import { keypadIn, keypadOut, listEnter, listExit, listLayout } from '../motion'
 import Keypad, { Host, KeyField, useKeyTyping } from '../components/Keypad';
 import { FIELDS, FieldKey, Key, typedText } from '../keypad';
 import RestChip from '../components/RestChip';
+import Face from '../components/Face';
+import WorkloadSheet from '../components/WorkloadSheet';
+import { exerciseDone, feelLabel, firstSets, nextTimeText, Plan, planIn, rangeText, restInfo, retarget, sessionsOf, shortNext } from '../plan';
 import SwipeRow from '../components/SwipeRow';
 import { Button, IconButton, Pill } from '../components/ui';
 import * as haptic from '../haptics';
 import { useNow } from '../hooks';
-import { bestFor, cardioText, checkSet, clock, counts, dayLabel, fmt, nextSet, nextUp, previousFor, startingSets, stepRest, unfinishedSets } from '../logic';
+import { bestFor, cardioText, checkSet, clock, counts, dayLabel, fmt, nextSet, previousFor, stepRest, unfinishedSets } from '../logic';
 import { defaultTrack, isCardio, levelLabel } from '../library';
 import { useMusic } from '../music';
 import { bestsFor, setIsPR } from '../progress';
@@ -25,7 +28,7 @@ import { beginRest, endRest, moveRest } from '../rest';
 import { useData } from '../store';
 import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
-import type { Data, Exercise, Rest, SetEntry, Workout } from '../types';
+import type { Data, Exercise, Feel, Rest, SetEntry, Workout } from '../types';
 
 
 export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
@@ -47,6 +50,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   const contentRef = useRef<Host>(null);
   const lastLocal = useRef(0); // when this screen last changed the rest itself
   const lastSync = useRef(0);
+  const lastFeelCheck = useRef(0);
+  const [askEi, setAskEi] = useState<number | null>(null);
 
   const rest = data.rest;
 
@@ -55,6 +60,12 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   useEffect(() => {
     if (!rest) return;
     if (now >= rest.endsAt) {
+      // "+30 sec more" on the Lock Screen after rest was over starts a short new rest.
+      const saved = readLiveRest();
+      if (saved && saved.endsAt > now + 500) {
+        update((d) => (d.rest ? { ...d, rest: { ...d.rest, endsAt: saved.endsAt, totalSec: saved.totalSec || d.rest.totalSec } } : d));
+        return;
+      }
       haptic.success();
       endLiveRest(); // the "Rest over" alert is left alone, it's going off now
       update((d) => ({ ...d, rest: null }));
@@ -77,6 +88,47 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     for (const id of exerciseIds.split(',').filter(Boolean)) m.set(id, bestsFor(data.workouts, id));
     return m;
   }, [data.workouts, exerciseIds]);
+
+  // Today's targets for each lift: double progression, adjusted by how it last felt (src/plan.ts).
+  const offDay = !!w?.offDay;
+  const comebackSince = data.settings.comebackSince;
+  const plans = useMemo(() => {
+    const m = new Map<string, Plan | null>();
+    for (const id of exerciseIds.split(',').filter(Boolean)) m.set(id, planIn(data, id, offDay));
+    return m;
+  }, [data.workouts, data.exercises, comebackSince, exerciseIds, offDay]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Off day switched, or a rep range changed: sets you haven't ticked or typed in follow the new targets.
+  const seen = useRef(new Map<string, { weight: number; reps: number }[]>());
+  useEffect(() => {
+    const changes = new Map<string, { from: { weight: number; reps: number }[]; to: { weight: number; reps: number }[] }>();
+    for (const [id, p] of plans) {
+      const from = seen.current.get(id);
+      if (!p) continue;
+      seen.current.set(id, p.targets);
+      if (from && JSON.stringify(from) !== JSON.stringify(p.targets)) changes.set(id, { from, to: p.targets });
+    }
+    if (!changes.size) return;
+    update((d) =>
+      d.active
+        ? { ...d, active: { ...d.active, exercises: d.active.exercises.map((ex) => (changes.has(ex.exerciseId) ? { ...ex, sets: retarget(ex.sets, changes.get(ex.exerciseId)!.from, changes.get(ex.exerciseId)!.to) } : ex)) } }
+        : d,
+    );
+  }, [plans, update]);
+
+  // A face tapped on the Lock Screen while Lift was in the background.
+  useEffect(() => {
+    if (!w || now - lastFeelCheck.current < 1000) return;
+    lastFeelCheck.current = now;
+    const saved = readLiveRest();
+    if (!saved?.feel || !saved.feelFor) return;
+    const [wid, i] = saved.feelFor.split(':');
+    const ei = Number(i);
+    if (wid !== w.id || !w.exercises[ei] || w.exercises[ei].feel) return;
+    const feel = saved.feel;
+    update((d) => (d.active?.id === wid ? { ...d, active: { ...d.active, exercises: d.active.exercises.map((ex, j) => (j === ei ? { ...ex, feel } : ex)) } } : d));
+    if (askEi === ei) setAskEi(null);
+  }, [now, w, askEi, update]);
 
   if (!w) {
     return (
@@ -112,7 +164,55 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     const r: Rest = { exerciseIndex: ei, setIndex: si, endsAt: Date.now() + sec * 1000, totalSec: sec };
     lastLocal.current = Date.now();
     update((d) => ({ ...d, rest: r }));
-    beginRest(r.endsAt, sec, nextUp(after, ei, si, nameOf, (id) => previousFor(data.workouts, id)));
+    const we = after.exercises[ei];
+    const asks = !isCardio(exerciseOf(we.exerciseId)) && exerciseDone(we.sets) && !we.feel;
+    beginRest(
+      r.endsAt,
+      sec,
+      restInfo(after, ei, si, {
+        nameOf,
+        previousOf: (id) => previousFor(data.workouts, id),
+        isCardio: (id) => isCardio(exerciseOf(id)),
+        totalSec: sec,
+        lines: asks ? linesFor(after, ei) : undefined,
+      }),
+    );
+  };
+
+  /** The four "next time" lines for the Lock Screen, one per answer. */
+  const linesFor = (wk: Workout, ei: number): Record<Feel, string> => {
+    const we = wk.exercises[ei];
+    const ex = exerciseOf(we.exerciseId);
+    const earlier = sessionsOf(data.workouts, we.exerciseId);
+    const line = (f: Feel) => `next time ${ex?.name ?? 'this'} ${shortNext(ex, we.sets, f, earlier, !!wk.offDay)}`.trim();
+    return { easy: line('easy'), right: line('right'), pushed: line('pushed'), much: line('much') };
+  };
+
+  // ---------------- How was it? ----------------
+
+  const pickFeel = (ei: number, feel: Feel) => {
+    edit((w) => ({ ...w, exercises: w.exercises.map((ex, i) => (i === ei ? { ...ex, feel } : ex)) }));
+    if (rest?.exerciseIndex === ei) answerLiveRest(feel);
+  };
+
+  const askFor = (ei: number) => {
+    const we = w.exercises[ei];
+    if (!we) return null;
+    const ex = exerciseOf(we.exerciseId);
+    const done = we.sets.filter(counts);
+    const top = done.length ? Math.max(...done.map((s) => s.weight)) : 0;
+    const earlier = sessionsOf(data.workouts, we.exerciseId);
+    return {
+      name: ex?.name ?? 'it',
+      summary: `${done.length} set${done.length === 1 ? '' : 's'} · ${fmt(top)} lb · ${done.map((s) => s.reps).join(', ')}`,
+      feel: we.feel,
+      next: (f: Feel) => nextTimeText(ex, we.sets, f, earlier, offDay),
+    };
+  };
+
+  const toggleOffDay = () => {
+    haptic.tap();
+    edit((w) => ({ ...w, offDay: !w.offDay }));
   };
 
   function stopRest() {
@@ -157,6 +257,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       };
       editSet(ei, si, { ...s, done: true, doneAt: Date.now() });
       startRest(ei, si, after);
+      const we = after.exercises[ei];
+      if (exerciseDone(we.sets) && !we.feel) setTimeout(() => setAskEi(ei), 350);
     };
     const { heaviest } = bestFor(data.workouts, w.exercises[ei].exerciseId);
     const warn = checkSet(set, heaviest);
@@ -196,7 +298,11 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     haptic.tap();
     edit((w, d) => ({
       ...w,
-      exercises: w.exercises.map((ex, i) => (i !== ei ? ex : { ...ex, sets: [...ex.sets, nextSet(ex.sets, previousFor(d.workouts, ex.exerciseId))] })),
+      exercises: w.exercises.map((ex, i) => {
+        if (i !== ei) return ex;
+        const t = plans.get(ex.exerciseId)?.targets[ex.sets.length];
+        return { ...ex, sets: [...ex.sets, t ? { weight: t.weight, reps: t.reps, done: false } : nextSet(ex.sets, previousFor(d.workouts, ex.exerciseId))] };
+      }),
     }));
   };
 
@@ -216,7 +322,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     setPicking(false);
     if (!ids.length) return;
     haptic.tap();
-    edit((w, d) => ({ ...w, exercises: [...w.exercises, ...ids.map((id) => ({ exerciseId: id, sets: startingSets(previousFor(d.workouts, id), isCardio(d.exercises.find((e) => e.id === id))) }))] }));
+    edit((w, d) => ({ ...w, exercises: [...w.exercises, ...ids.map((id) => ({ exerciseId: id, sets: firstSets(d, id, !!w.offDay) }))] }));
   };
 
   const moveExercise = (ei: number, by: number) => {
@@ -257,14 +363,15 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     const ex = exerciseOf(w.exercises[ei].exerciseId);
     if (!ex) return;
     haptic.tap();
-    const options = ['Edit cue', 'Move up', 'Move down', 'Remove from workout', 'Cancel'];
+    const options = ['Edit cue', 'Rep range and rest', 'Move up', 'Move down', 'Remove from workout', 'Cancel'];
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: ex.name, options, destructiveButtonIndex: 3, cancelButtonIndex: 4, userInterfaceStyle: 'dark' },
+      { title: ex.name, options, destructiveButtonIndex: 4, cancelButtonIndex: 5, userInterfaceStyle: 'dark' },
       (i) => {
         if (i === 0) Alert.prompt('Cue', `Shown under ${ex.name} every time.`, (t) => editExercise(ex.id, { cue: t.trim() }), 'plain-text', ex.cue);
-        if (i === 1) moveExercise(ei, -1);
-        if (i === 2) moveExercise(ei, 1);
-        if (i === 3) removeExercise(ei);
+        if (i === 1) nav.open({ name: 'exercise', id: ex.id });
+        if (i === 2) moveExercise(ei, -1);
+        if (i === 3) moveExercise(ei, 1);
+        if (i === 4) removeExercise(ei);
       },
     );
   };
@@ -481,10 +588,33 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         keyboardShouldPersistTaps="handled"
       >
         <View ref={contentRef} style={{ gap: 16 }}>
-        <Pressable onPress={rename} accessibilityRole="button" accessibilityLabel="Rename workout">
-          <Text style={{ color: C.text, fontSize: 30, fontWeight: '700' }}>{w.name}</Text>
-          <Text style={{ color: C.sub, fontSize: 14 }}>{dayLabel(w.startedAt)}</Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Pressable onPress={rename} accessibilityRole="button" accessibilityLabel="Rename workout" style={{ flex: 1 }}>
+            <Text style={{ color: C.text, fontSize: 30, fontWeight: '700' }} numberOfLines={1}>
+              {w.name}
+            </Text>
+            <Text style={{ color: C.sub, fontSize: 14 }}>{dayLabel(w.startedAt)}</Text>
+          </Pressable>
+          <Pressable
+            onPress={toggleOffDay}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: offDay }}
+            accessibilityLabel="Off day"
+            style={[st.offPill, offDay && st.offPillOn]}
+          >
+            <Face id="off" size={20} />
+            <Text style={{ color: offDay ? '#E4D4FF' : C.sub, fontSize: 13, fontWeight: '700' }}>Off day</Text>
+          </Pressable>
+        </View>
+
+        {offDay ? (
+          <Animated.View entering={listEnter} exiting={listExit} style={st.offBanner}>
+            <Face id="off" size={36} animate />
+            <Text style={{ flex: 1, color: '#E4D4FF', fontSize: 13, lineHeight: 18 }}>
+              <Text style={{ fontWeight: '800' }}>Off day: go easy, it still counts.</Text> Targets stay at last time’s numbers. Nothing today lowers your plan, but anything you beat still moves you up.
+            </Text>
+          </Animated.View>
+        ) : null}
 
         {/* Cards already on screen when the page opens don't fade in; new ones do. */}
         <LayoutAnimationConfig skipEntering>
@@ -492,6 +622,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
           const ex = exerciseOf(we.exerciseId);
           const previous = previousFor(data.workouts, we.exerciseId);
           const best = bests.get(we.exerciseId) ?? bestsFor(data.workouts, we.exerciseId);
+          const plan = plans.get(we.exerciseId) ?? null;
           // Keyed by exercise (and which copy of it), so moving or removing a card animates it.
           const copy = w.exercises.slice(0, ei).filter((x) => x.exerciseId === we.exerciseId).length;
           return (
@@ -510,6 +641,11 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                     {ex?.name ?? 'Deleted exercise'}
                   </Text>
                   {ex?.cue ? <Text style={{ color: C.sub, fontSize: 13 }}>{ex.cue}</Text> : null}
+                  {ex && !isCardio(ex) ? (
+                    <Pressable onPress={() => nav.open({ name: 'exercise', id: ex.id })} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Goal ${rangeText(ex)} reps. Change rep range`}>
+                      <Text style={{ color: C.blue, fontSize: 13, fontWeight: '600' }}>Goal {rangeText(ex)} reps</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
                 {isCardio(ex) ? null : <RestChip
                   restSec={restFor(ex)}
@@ -525,6 +661,20 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                   <Ionicons name="ellipsis-horizontal" size={20} color={C.sub} />
                 </Pressable>
               </View>
+
+              {plan?.comeback ? (
+                <View style={[st.note, { backgroundColor: '#10302E' }]}>
+                  <Ionicons name="sunny-outline" size={18} color="#3FD0C9" />
+                  <Text style={[st.noteText, { color: '#BFF2EC' }]}>
+                    <Text style={{ fontWeight: '800' }}>Getting back in · session {plan.comeback.session} of {plan.comeback.of}.</Text> {offDay ? '' : plan.note}
+                  </Text>
+                </View>
+              ) : plan && !offDay ? (
+                <View style={st.note}>
+                  <Ionicons name="trending-up" size={18} color={C.blue} />
+                  <Text style={st.noteText}>{plan.note}</Text>
+                </View>
+              ) : null}
 
               {isCardio(ex) ? (
                 <CardioRounds
@@ -550,7 +700,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
               <>
               <View style={[st.row, { marginTop: 6 }]}>
                 <Text style={[st.head, { width: 34 }]}>SET</Text>
-                <Text style={[st.head, { flex: 1 }]}>PREVIOUS</Text>
+                <Text style={[st.head, { flex: 1 }]}>{plan ? 'LAST · TODAY' : 'PREVIOUS'}</Text>
                 <Text style={[st.head, { width: 74, textAlign: 'center' }]}>LBS</Text>
                 <Text style={[st.head, { width: 60, textAlign: 'center' }]}>REPS</Text>
                 <View style={{ width: 40, alignItems: 'center' }}>
@@ -568,9 +718,20 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                         <Text style={{ color: C.text, fontSize: 15, fontWeight: '700' }}>{si + 1}</Text>
                         {setIsPR(s, best) ? <Text style={st.pr} accessibilityLabel="Personal record">PR</Text> : null}
                       </View>
-                      <Text style={{ flex: 1, color: '#6B7482', fontSize: 14 }} numberOfLines={1}>
-                        {p ? `${fmt(p.weight)} × ${p.reps}` : '—'}
-                      </Text>
+                      {plan?.targets[si] ? (
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: '#6B7482', fontSize: 12 }} numberOfLines={1}>
+                            {p ? `Last ${fmt(p.weight)} × ${p.reps}` : 'New set'}
+                          </Text>
+                          <Text style={{ color: offDay ? C.purple : C.blue, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
+                            {offDay ? 'Match' : 'Try'} {fmt(plan.targets[si].weight)} × {plan.targets[si].reps}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text style={{ flex: 1, color: '#6B7482', fontSize: 14 }} numberOfLines={1}>
+                          {p ? `${fmt(p.weight)} × ${p.reps}` : '—'}
+                        </Text>
+                      )}
                       <View style={{ width: 74, alignItems: 'center' }}>
                         <KeyField
                           width={66}
@@ -621,6 +782,13 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                 <Ionicons name="add" size={18} color={C.text} />
                 <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>Add set</Text>
               </Pressable>
+              {exerciseDone(we.sets) ? (
+                <Pressable onPress={() => setAskEi(ei)} style={st.feelRow} accessibilityRole="button" accessibilityLabel={we.feel ? `Felt ${feelLabel(we.feel)}. Change` : 'How was it?'}>
+                  {we.feel ? <Face id={we.feel} size={24} /> : <Ionicons name="happy-outline" size={20} color={C.sub} />}
+                  <Text style={{ flex: 1, color: we.feel ? C.text : C.sub, fontSize: 14, fontWeight: '600' }}>{we.feel ? feelLabel(we.feel) : 'How was it?'}</Text>
+                  <Text style={{ color: C.blue, fontSize: 13, fontWeight: '600' }}>{we.feel ? 'Change' : 'Answer'}</Text>
+                </Pressable>
+              ) : null}
               </Animated.View>
               </>
               )}
@@ -659,6 +827,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         </Animated.View>
       ) : null}
 
+      <WorkloadSheet ask={askEi != null ? askFor(askEi) : null} onPick={(f) => askEi != null && pickFeel(askEi, f)} onClose={() => setAskEi(null)} />
+
       <ExercisePicker visible={picking} exclude={w.exercises.map((e) => e.exerciseId)} onClose={() => setPicking(false)} onPick={addExercises} />
     </SafeAreaView>
   );
@@ -684,5 +854,11 @@ const st = StyleSheet.create({
   },
   check: { width: 30, height: 30, borderRadius: 9, borderWidth: 1.5, borderColor: '#3A424E', alignItems: 'center', justifyContent: 'center' },
   addSet: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, borderRadius: 12, backgroundColor: C.line, marginTop: 8 },
+  offPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 6, paddingRight: 12, height: 34, borderRadius: 17, backgroundColor: C.line, borderWidth: 1.5, borderColor: 'transparent' },
+  offPillOn: { backgroundColor: C.purpleDeep, borderColor: C.purple },
+  offBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.purpleDeep, borderRadius: 16, padding: 12 },
+  note: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: C.blueDeep, borderRadius: 12, padding: 10, marginTop: 8 },
+  noteText: { flex: 1, color: C.blueSoft, fontSize: 13, lineHeight: 18 },
+  feelRow: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#20262F', marginTop: 8 },
   pr: { color: '#0E1116', backgroundColor: '#E0AE45', fontSize: 9, fontWeight: '900', borderRadius: 4, paddingHorizontal: 3, alignSelf: 'flex-start', overflow: 'hidden', marginTop: 1 },
 });

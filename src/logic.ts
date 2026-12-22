@@ -97,7 +97,8 @@ export function nextSet(sets: SetEntry[], previous: SetEntry[]): SetEntry {
   return last ? fresh(last) : { weight: 0, reps: 0, done: false };
 }
 
-export function startWorkout(data: Data, name: string, routineId: string | null, exerciseIds: string[], now = Date.now()): Workout {
+/** `first` gives each exercise's opening sets (today's targets); without it, last time's numbers. */
+export function startWorkout(data: Data, name: string, routineId: string | null, exerciseIds: string[], now = Date.now(), first?: (exerciseId: string) => SetEntry[]): Workout {
   return {
     id: newId(),
     name,
@@ -105,7 +106,7 @@ export function startWorkout(data: Data, name: string, routineId: string | null,
     startedAt: now,
     finishedAt: null,
     note: '',
-    exercises: exerciseIds.map((id) => ({ exerciseId: id, sets: startingSets(previousFor(data.workouts, id), data.exercises.find((e) => e.id === id)?.muscle === 'cardio') })),
+    exercises: exerciseIds.map((id) => ({ exerciseId: id, sets: first ? first(id) : startingSets(previousFor(data.workouts, id), data.exercises.find((e) => e.id === id)?.muscle === 'cardio') })),
   };
 }
 

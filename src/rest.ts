@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { endLiveRest, startLiveRest, updateLiveRest } from '../modules/lift-rest';
+import { endLiveRest, LiveInfo, startLiveRest, updateLiveRest } from '../modules/lift-rest';
 
 // The rest timer's "time's up" alert. It's scheduled on the phone when you tick a set, so it
 // comes even with the screen locked or another app open, and is replaced by the next one.
@@ -55,7 +55,8 @@ async function cancelRestEnd() {
 
 // ---------------- One rest, three places: the app, the alert, the Lock Screen card ----------------
 
-export type RestInfo = { title: string; subtitle: string; body: string };
+/** The Lock Screen card's text, plus the "Rest over" alert's body. */
+export type RestInfo = LiveInfo & { body: string };
 
 let lastBody = 'Time for your next set';
 
@@ -63,7 +64,8 @@ let lastBody = 'Time for your next set';
 export function beginRest(endsAt: number, totalSec: number, info: RestInfo) {
   lastBody = info.body;
   scheduleRestEnd((endsAt - Date.now()) / 1000, info.body);
-  startLiveRest(info.title, info.subtitle, info.body, endsAt, totalSec);
+  const { body, ...live } = info;
+  startLiveRest(live, body, endsAt, totalSec);
 }
 
 /** The rest got longer or shorter (‹ › in the app). */
