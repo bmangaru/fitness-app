@@ -527,3 +527,84 @@ export function previewWorkout(ws: Workout[], settings: Settings, w: Workout, no
     ringBefore: weekRing(ws, settings, now),
   };
 }
+
+// ---------------- A saved workout, looked back on ----------------
+
+/** The best set of an exercise in a workout: highest estimated 1RM (cardio: longest, then fastest). */
+function bestSet(sets: SetEntry[]) {
+  const done = sets.filter(counts);
+  if (!done.length) return null;
+  if (done.some((s) => (s.seconds ?? 0) > 0)) return done.reduce((a, b) => ((b.miles ?? 0) > (a.miles ?? 0) || ((b.miles ?? 0) === (a.miles ?? 0) && (b.seconds ?? 0) > (a.seconds ?? 0)) ? b : a));
+  return done.reduce((a, b) => (est1RM(b) > est1RM(a) ? b : a));
+}
+
+/**
+ * One plain line under an exercise on a saved workout: its best set, and how it compares
+ * with the last time before it. `up` true = better, false = worse, null = same or first time.
+ */
+export function compareToLast(w: Workout, ws: Workout[], exerciseId: string): { best: SetEntry | null; line: string; up: boolean | null } {
+  const best = bestSet(w.exercises.find((e) => e.exerciseId === exerciseId)?.sets ?? []);
+  if (!best) return { best: null, line: '', up: null };
+  const prior = finished(ws)
+    .filter((x) => x.id !== w.id && x.startedAt < w.startedAt)
+    .sort((a, b) => b.startedAt - a.startedAt)
+    .map((x) => bestSet(x.exercises.find((e) => e.exerciseId === exerciseId)?.sets ?? []))
+    .find(Boolean);
+  const cardio = (best.seconds ?? 0) > 0;
+  const fmt1 = (n: number) => String(Math.round(n * 100) / 100);
+  const mins = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  const bestText = cardio ? `Best round ${mins(best.seconds ?? 0)}${best.miles ? ` · ${fmt1(best.miles)} mi` : ''}` : `Best set ${fmt1(best.weight)} × ${best.reps}`;
+  if (!prior) return { best, line: `${bestText} · first time logged`, up: null };
+  if (cardio) {
+    const dm = (best.miles ?? 0) - (prior.miles ?? 0);
+    if (Math.abs(dm) >= 0.01) return { best, line: `${bestText} · ${fmt1(Math.abs(dm))} mi ${dm > 0 ? 'farther' : 'shorter'} than last time`, up: dm > 0 };
+    const dt = (best.seconds ?? 0) - (prior.seconds ?? 0);
+    if (Math.abs(dt) >= 30) return { best, line: `${bestText} · ${mins(Math.abs(dt))} ${dt > 0 ? 'longer' : 'shorter'} than last time`, up: dt > 0 };
+    return { best, line: `${bestText} · same as last time`, up: null };
+  }
+  const dw = best.weight - prior.weight;
+  if (dw !== 0) return { best, line: `${bestText} · ${dw > 0 ? 'up' : 'down'} ${fmt1(Math.abs(dw))} lb from last time`, up: dw > 0 };
+  const dr = best.reps - prior.reps;
+  if (dr !== 0) return { best, line: `${bestText} · ${Math.abs(dr)} ${dr > 0 ? 'more' : 'fewer'} rep${Math.abs(dr) === 1 ? '' : 's'} than last time`, up: dr > 0 };
+  return { best, line: `${bestText} · same as last time`, up: null };
+}
+
+export type TakenBack = { kind: 'medal' | 'month' | 'week' | 'streak' | 'record'; title: string; change: string };
+
+/**
+ * What deleting a workout would take back, Pen Parentis-style: medal tiers that drop, the month's
+ * medal, this week's ring, the streak, and records set in it. Shown before anything is deleted.
+ */
+export function deletionImpact(ws: Workout[], settings: Settings, id: string, nameOf: (exerciseId: string) => string, now = Date.now()) {
+  const w = ws.find((x) => x.id === id);
+  const kept = ws.filter((x) => x.id !== id);
+  const out: TakenBack[] = [];
+  if (!w || w.finishedAt == null) return { lines: out };
+  const tierName = (t: Tier | null) => (t ? TIER_LABEL[t] : 'none');
+
+  const before = allMedalProgress(ws, settings, now);
+  const after = allMedalProgress(kept, settings, now);
+  for (const b of before) {
+    const a = after.find((x) => x.id === b.id);
+    if (a && a.tierIndex < b.tierIndex) out.push({ kind: 'medal', title: b.name, change: `${tierName(b.tier)} → ${tierName(a.tier)}` });
+  }
+  const mk = monthKeyOf(w.startedAt);
+  const mb = monthProgress(ws, mk);
+  const ma = monthProgress(kept, mk);
+  if (ma.tierIndex < mb.tierIndex) out.push({ kind: 'month', title: `${mb.name} (${mb.when})`, change: `${tierName(mb.tier)} → ${tierName(ma.tier)}` });
+
+  if (weekKey(w.startedAt) === weekKey(now)) {
+    const rb = weekRing(ws, settings, now);
+    const ra = weekRing(kept, settings, now);
+    out.push({ kind: 'week', title: 'This week', change: `${rb.done} of ${rb.goal} → ${ra.done} of ${ra.goal}` });
+  }
+  const sb = weekStreak(ws, settings, now).current;
+  const sa = weekStreak(kept, settings, now).current;
+  if (sa < sb) out.push({ kind: 'streak', title: 'Weekly streak', change: `${sb} → ${sa} week${sa === 1 ? '' : 's'}` });
+
+  for (const pr of workoutPRs(w, ws)) {
+    const what = pr.set ? ((pr.set.seconds ?? 0) > 0 ? '' : ` (${Math.round(pr.set.weight * 100) / 100} × ${pr.set.reps})`) : '';
+    out.push({ kind: 'record', title: `${nameOf(pr.exerciseId)} record${what}`, change: 'won’t count' });
+  }
+  return { lines: out };
+}

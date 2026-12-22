@@ -245,3 +245,20 @@ test('sheet sync queues new, edited and deleted workouts', async () => {
   assert.deepEqual(gone.sync.pending, []);
   assert.deepEqual(gone.sync.removed, ['w1']);
 });
+
+test('a saved workout compares with last time, and deleting it lists what it takes back', async () => {
+  const P = await import('../src/progress.ts');
+  const { freshData } = await import('../src/migrate.ts');
+  const d = freshData();
+  const now = Date.now();
+  const mk = (id: string, at: number, w: number, r: number) => ({ id, name: 'Push', startedAt: at, finishedAt: at + 3600e3, routineId: null, note: '', exercises: [{ exerciseId: 'bench', sets: [{ weight: w, reps: r, done: true }] }] }) as any;
+  const old = mk('a', now - 9 * 864e5, 135, 8);
+  const today = mk('b', now - 60e3, 140, 8);
+  const ws = [today, old];
+  assert.equal(P.compareToLast(today, ws, 'bench').line, 'Best set 140 × 8 · up 5 lb from last time');
+  assert.equal(P.compareToLast(today, ws, 'bench').up, true);
+  assert.match(P.compareToLast(old, ws, 'bench').line, /first time logged/);
+  const impact = P.deletionImpact(ws, { ...d.settings, weeklyGoal: 3, goalHistory: [] }, 'b', () => 'Bench');
+  assert.ok(impact.lines.some((l) => l.kind === 'record'));
+  assert.ok(impact.lines.some((l) => l.kind === 'week' && l.change.startsWith('1 of')));
+});
