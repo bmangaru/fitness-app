@@ -294,7 +294,7 @@ final class Ding {
       try session.setActive(true)
       let format = engine.mainMixerNode.outputFormat(forBus: 0)
       if buffer == nil || buffer?.format != format {
-        engine.disconnect(nodeOutput: player)
+        engine.disconnectNodeOutput(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
         buffer = makeBuffer(format: format)
       }
