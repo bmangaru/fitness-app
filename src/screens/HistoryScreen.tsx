@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { listEnter, listExit, listLayout } from '../motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { Card, Divider, PageHeader, SectionLabel, s as ui } from '../components/ui';
@@ -45,7 +47,7 @@ export default function HistoryScreen({ bottomInset, nav }: { bottomInset: numbe
                 const st = workoutStats(w);
                 const d = new Date(w.startedAt);
                 return (
-                  <View key={w.id}>
+                  <Animated.View entering={listEnter} exiting={listExit} layout={listLayout} key={w.id}>
                     {i > 0 ? <Divider /> : null}
                     <Pressable accessibilityRole="button" onPress={() => nav.open({ name: 'workout', id: w.id })} style={[ui.row, { alignItems: 'flex-start', paddingVertical: 14 }]}>
                       <View style={{ width: 44, alignItems: 'center' }}>
@@ -65,7 +67,7 @@ export default function HistoryScreen({ bottomInset, nav }: { bottomInset: numbe
                       </View>
                       <Ionicons name="chevron-forward" size={18} color={C.sub} style={{ marginTop: 12 }} />
                     </Pressable>
-                  </View>
+                  </Animated.View>
                 );
               })}
             </Card>

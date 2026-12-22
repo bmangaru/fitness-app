@@ -1,6 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import Sheet from '../components/Sheet';
+import Animated from 'react-native-reanimated';
+import { listEnter, listExit, listLayout } from '../motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { isMusicAvailable } from '../../modules/suite-music';
@@ -77,7 +80,7 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
               const first = data.exercises.find((e) => e.id === r.exerciseIds[0]);
               const last = lastRoutineDate(r);
               return (
-                <View key={r.id}>
+                <Animated.View entering={listEnter} exiting={listExit} layout={listLayout} key={r.id}>
                   {i > 0 ? <Divider /> : null}
                   <Pressable
                     accessibilityRole="button"
@@ -105,7 +108,7 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
                       <Ionicons name="play-circle" size={34} color={C.blue} />
                     </Pressable>
                   </Pressable>
-                </View>
+                </Animated.View>
               );
             })}
             {data.routines.length ? <Divider /> : null}
@@ -199,17 +202,17 @@ function ThisWeek({ nav }: { nav: Nav }) {
  * Tapping a routine shows what's in it before you start: each exercise with last time,
  * when you last did the routine, Start workout and Edit routine.
  */
-function RoutinePreview({ routine, onClose, onStart, onEdit }: { routine: Routine | null; onClose: () => void; onStart: (r: Routine) => void; onEdit: (r: Routine) => void }) {
+function RoutinePreview({ routine: open, onClose, onStart, onEdit }: { routine: Routine | null; onClose: () => void; onStart: (r: Routine) => void; onEdit: (r: Routine) => void }) {
   const { data } = useData();
+  // Keep showing the routine while the sheet slides away after it's closed.
+  const kept = useRef<Routine | null>(open);
+  if (open) kept.current = open;
+  const routine = kept.current;
   const last = routine ? data.workouts.find((w) => w.routineId === routine.id) : undefined;
   return (
-    <Modal visible={!!routine} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} accessibilityLabel="Close" />
+    <Sheet visible={!!open} onClose={onClose}>
       {routine ? (
-        <SafeAreaView edges={['bottom']} style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%' }}>
-          <View style={{ alignItems: 'center', paddingTop: 8 }}>
-            <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: C.line }} />
-          </View>
+        <SafeAreaView edges={['bottom']}>
           <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1 }}>
               <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }}>{routine.name}</Text>
@@ -257,6 +260,6 @@ function RoutinePreview({ routine, onClose, onStart, onEdit }: { routine: Routin
           </View>
         </SafeAreaView>
       ) : null}
-    </Modal>
+    </Sheet>
   );
 }

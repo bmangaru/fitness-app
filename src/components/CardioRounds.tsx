@@ -6,7 +6,9 @@ import { cardioText, clock, paceOf, paceText, parseTime } from '../logic';
 import { Best, cardioPR } from '../progress';
 import { C } from '../theme';
 import type { Exercise, SetEntry } from '../types';
+import Animated from 'react-native-reanimated';
 import SwipeRow from './SwipeRow';
+import { listEnter, listLayout } from '../motion';
 import { Host, KeyField } from './Keypad';
 import type { FieldKey } from '../keypad';
 
@@ -64,7 +66,8 @@ export default function CardioRounds({
         const pace = paceOf(s);
         const pr = live ? (s.done ? cardioPR(s, best) : null) : null;
         return (
-          <SwipeRow key={si} onDelete={() => onDelete(si)} onSwipe={onSwipe}>
+          <Animated.View key={si} entering={listEnter} layout={listLayout}>
+          <SwipeRow onDelete={() => onDelete(si)} onSwipe={onSwipe}>
             <View style={[st.round, s.done && { backgroundColor: C.greenDeep }]}>
               {sets.length > 1 ? <Text style={st.roundLabel}>ROUND {si + 1}</Text> : null}
               <View style={st.grid}>
@@ -118,12 +121,15 @@ export default function CardioRounds({
               </View>
             </View>
           </SwipeRow>
+          </Animated.View>
         );
       })}
-      <Pressable onPress={onAdd} style={st.add} accessibilityRole="button">
-        <Ionicons name="add" size={18} color={C.text} />
-        <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>Add another round</Text>
-      </Pressable>
+      <Animated.View layout={listLayout}>
+        <Pressable onPress={onAdd} style={st.add} accessibilityRole="button">
+          <Ionicons name="add" size={18} color={C.text} />
+          <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>Add another round</Text>
+        </Pressable>
+      </Animated.View>
     </View>
   );
 }

@@ -7,7 +7,9 @@ import { endLiveRest, readLiveRest } from '../../modules/lift-rest';
 import { isMusicAvailable } from '../../modules/suite-music';
 import ExercisePicker from '../components/ExercisePicker';
 import { MiniPlayer } from '../components/NowPlaying';
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import CardioRounds from '../components/CardioRounds';
+import { keypadIn, keypadOut, listEnter, listExit, listLayout } from '../motion';
 import Keypad, { Host, KeyField, useKeyTyping } from '../components/Keypad';
 import { FIELDS, FieldKey, Key, typedText } from '../keypad';
 import RestChip from '../components/RestChip';
@@ -484,12 +486,23 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
           <Text style={{ color: C.sub, fontSize: 14 }}>{dayLabel(w.startedAt)}</Text>
         </Pressable>
 
+        {/* Cards already on screen when the page opens don't fade in; new ones do. */}
+        <LayoutAnimationConfig skipEntering>
         {w.exercises.map((we, ei) => {
           const ex = exerciseOf(we.exerciseId);
           const previous = previousFor(data.workouts, we.exerciseId);
           const best = bests.get(we.exerciseId) ?? bestsFor(data.workouts, we.exerciseId);
+          // Keyed by exercise (and which copy of it), so moving or removing a card animates it.
+          const copy = w.exercises.slice(0, ei).filter((x) => x.exerciseId === we.exerciseId).length;
           return (
-            <View key={`${we.exerciseId}-${ei}`} style={st.card} onLayout={(e) => (cardY.current[ei] = e.nativeEvent.layout.y)}>
+            <Animated.View
+              key={`${we.exerciseId}-${copy}`}
+              entering={listEnter}
+              exiting={listExit}
+              layout={listLayout}
+              style={st.card}
+              onLayout={(e) => (cardY.current[ei] = e.nativeEvent.layout.y)}
+            >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <MuscleBadge muscle={ex?.muscle ?? 'other'} />
                 <View style={{ flex: 1 }}>
@@ -548,7 +561,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
               {we.sets.map((s, si) => {
                 const p = previous[si];
                 return (
-                  <SwipeRow key={si} onDelete={() => deleteSet(ei, si)} onSwipe={(a) => setScrollOn(!a)}>
+                  <Animated.View key={si} entering={listEnter} layout={listLayout}>
+                  <SwipeRow onDelete={() => deleteSet(ei, si)} onSwipe={(a) => setScrollOn(!a)}>
                     <View style={[st.row, st.setRow, s.done && { backgroundColor: C.greenDeep }]}>
                       <View style={{ width: 34 }}>
                         <Text style={{ color: C.text, fontSize: 15, fontWeight: '700' }}>{si + 1}</Text>
@@ -598,18 +612,22 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                       </Pressable>
                     </View>
                   </SwipeRow>
+                  </Animated.View>
                 );
               })}
 
+              <Animated.View layout={listLayout}>
               <Pressable onPress={() => addSet(ei)} style={st.addSet} accessibilityRole="button">
                 <Ionicons name="add" size={18} color={C.text} />
                 <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>Add set</Text>
               </Pressable>
+              </Animated.View>
               </>
               )}
-            </View>
+            </Animated.View>
           );
         })}
+        </LayoutAnimationConfig>
 
         {!w.exercises.length ? (
           <Text style={{ color: C.sub, fontSize: 15, textAlign: 'center', marginVertical: 12 }}>Add your first exercise to start logging.</Text>
@@ -630,12 +648,16 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         </View>
       </ScrollView>
 
-      {keypad ??
-        (isMusicAvailable ? (
-          <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
-            <MiniPlayer state={music.state} playlist={playlist} onControl={music.control} onStart={() => music.play(playlist)} onOpen={() => nav.open({ name: 'music' })} />
-          </View>
-        ) : null)}
+      {/* The keypad slides up over the player's spot, and the player fades back when it's hidden. */}
+      {keypad ? (
+        <Animated.View key="keypad" entering={keypadIn} exiting={keypadOut}>
+          {keypad}
+        </Animated.View>
+      ) : isMusicAvailable ? (
+        <Animated.View key="player" entering={listEnter} style={{ paddingHorizontal: 12, paddingTop: 6 }}>
+          <MiniPlayer state={music.state} playlist={playlist} onControl={music.control} onStart={() => music.play(playlist)} onOpen={() => nav.open({ name: 'music' })} />
+        </Animated.View>
+      ) : null}
 
       <ExercisePicker visible={picking} exclude={w.exercises.map((e) => e.exerciseId)} onClose={() => setPicking(false)} onPick={addExercises} />
     </SafeAreaView>

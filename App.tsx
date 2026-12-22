@@ -1,7 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import OverlayFrame from './src/components/Overlay';
 import TabBar, { Tab, useTabBarHeight } from './src/components/TabBar';
 import ActiveWorkoutScreen from './src/screens/ActiveWorkoutScreen';
 import ExerciseEditor from './src/screens/ExerciseEditor';
@@ -41,6 +43,11 @@ export type Page =
   | { name: 'routines' }
   | { name: 'sheet' };
 
+type Entry = { key: number; page: Page; instant: boolean };
+
+/** These rise from the bottom (and close with ⌄); the rest slide in from the right. */
+const SHEETS = new Set<Page['name']>(['active', 'finish', 'music', 'addPast']);
+
 export type Nav = {
   open: (p: Page) => void;
   back: () => void;
@@ -53,19 +60,38 @@ export type Nav = {
 function Router() {
   const { ready, data, update } = useData();
   const [tab, setTab] = useState<Tab>('workout');
-  const [pages, setPages] = useState<Page[]>([]);
+  // Each open page has a key (so it keeps its state) and can be sliding out.
+  const [pages, setPages] = useState<Entry[]>([]);
+  const [closing, setClosing] = useState<{ key: number; then: 'pop' | 'clear'; tab?: Tab } | null>(null);
+  const nextKey = useRef(1);
+  const entry = (p: Page, instant = false): Entry => ({ key: nextKey.current++, page: p, instant });
   const tabBarHeight = useTabBarHeight();
   useSheetSync();
 
+  // Opening slides the page in; Back and Home slide the top page out first.
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
   const nav: Nav = {
-    open: useCallback((p: Page) => setPages((s) => [...s, p]), []),
-    back: useCallback(() => setPages((s) => s.slice(0, -1)), []),
-    home: useCallback((t?: Tab) => {
-      setPages([]);
-      if (t) setTab(t);
+    open: useCallback((p: Page) => setPages((s) => [...s, entry(p)]), []),
+    back: useCallback(() => {
+      const top = pagesRef.current[pagesRef.current.length - 1];
+      if (top) setClosing((c) => c ?? { key: top.key, then: 'pop' });
     }, []),
-    replace: useCallback((p: Page) => setPages((s) => [...s.slice(0, -1), p]), []),
+    home: useCallback((t?: Tab) => {
+      const top = pagesRef.current[pagesRef.current.length - 1];
+      if (t) setTab(t);
+      if (top) setClosing({ key: top.key, then: 'clear' });
+    }, []),
+    replace: useCallback((p: Page) => setPages((s) => [...s.slice(0, -1), entry(p, true)]), []),
   };
+  const finishClosing = useCallback(() => {
+    setClosing((c) => {
+      if (c) setPages((s) => (c.then === 'clear' ? s.filter((e) => e.key > c.key) : s.filter((e) => e.key !== c.key)));
+      return null;
+    });
+  }, []);
+  // Swiped away: it's already off screen, so just drop it.
+  const dismissed = useCallback((key: number) => setPages((s) => s.filter((e) => e.key !== key)), []);
 
   // Old streak / monthly / reminder alerts from earlier versions get cleared once.
   useEffect(() => {
@@ -83,11 +109,25 @@ function Router() {
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
-  const page = pages[pages.length - 1];
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <TabPager tab={tab} onTab={setTab} nav={nav} bottomInset={tabBarHeight} />
-      {page ? <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]}>{renderPage(page, nav)}</View> : null}
+      {pages.map((e) =>
+        // Going home: only the top page slides away. The ones under it are already done
+        // (an ended workout under Finish would flash "no workout" otherwise).
+        closing?.then === 'clear' && e.key < closing.key ? null : (
+        <OverlayFrame
+          key={e.key}
+          kind={SHEETS.has(e.page.name) ? 'sheet' : 'push'}
+          instant={e.instant}
+          closing={closing?.key === e.key}
+          onClosed={finishClosing}
+          onDismiss={() => dismissed(e.key)}
+        >
+          {renderPage(e.page, nav)}
+        </OverlayFrame>
+        ),
+      )}
     </View>
   );
 }
@@ -132,11 +172,13 @@ function TabPager({ tab, onTab, nav, bottomInset }: { tab: Tab; onTab: (t: Tab) 
   const ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const index = ORDER.indexOf(tab);
   const shown = useRef(index);
+  const dragFrom = useRef(index);
 
   // A tab tap (or nav.home) slides to that page.
   useEffect(() => {
     if (shown.current !== index) {
       shown.current = index;
+      dragFrom.current = index; // a tap isn't a swipe: no settle tick
       ref.current?.scrollTo({ x: index * width, animated: true });
     }
   }, [index, width]);
@@ -154,10 +196,16 @@ function TabPager({ tab, onTab, nav, bottomInset }: { tab: Tab; onTab: (t: Tab) 
     const i = Math.max(0, Math.min(ORDER.length - 1, Math.round(x / width)));
     if (i !== shown.current) {
       shown.current = i;
-      haptic.tick();
       onTab(ORDER[i]);
     }
     return i;
+  };
+
+  // The tick plays once the page has settled, not when the tab bar switches mid-swipe.
+  const settled = (x: number) => {
+    const i = light(x);
+    if (i !== dragFrom.current) haptic.tick();
+    dragFrom.current = i;
   };
 
   /** Safety net: if a swipe ever stops between pages, slide to the nearest one. */
@@ -167,6 +215,7 @@ function TabPager({ tab, onTab, nav, bottomInset }: { tab: Tab; onTab: (t: Tab) 
     snapTimer.current = setTimeout(() => {
       const i = light(x);
       if (Math.abs(x - i * width) > 1) ref.current?.scrollTo({ x: i * width, animated: true });
+      settled(i * width);
     }, 120);
   };
   useEffect(() => () => clearTimeout(snapTimer.current), []);
@@ -184,7 +233,10 @@ function TabPager({ tab, onTab, nav, bottomInset }: { tab: Tab; onTab: (t: Tab) 
         contentOffset={startOffset}
         scrollEventThrottle={32}
         onScroll={(e) => light(e.nativeEvent.contentOffset.x)}
-        onScrollBeginDrag={() => clearTimeout(snapTimer.current)}
+        onScrollBeginDrag={() => {
+          clearTimeout(snapTimer.current);
+          dragFrom.current = shown.current;
+        }}
         onScrollEndDrag={(e) => snap(e.nativeEvent.contentOffset.x)}
         onMomentumScrollBegin={() => clearTimeout(snapTimer.current)}
         onMomentumScrollEnd={(e) => snap(e.nativeEvent.contentOffset.x)}
@@ -206,13 +258,15 @@ function TabPager({ tab, onTab, nav, bottomInset }: { tab: Tab; onTab: (t: Tab) 
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <UpdateGate>
-        <DataProvider>
-          <Router />
-        </DataProvider>
-      </UpdateGate>
-      <StatusBar style="light" />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: C.bg }}>
+      <SafeAreaProvider>
+        <UpdateGate>
+          <DataProvider>
+            <Router />
+          </DataProvider>
+        </UpdateGate>
+        <StatusBar style="light" />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

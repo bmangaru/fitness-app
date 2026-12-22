@@ -90,7 +90,8 @@ function Page({ m, tier, calm, insets, counter, onReplay, onExit, onPrev, childr
   useEffect(() => {
     if (calm) return;
     Animated.parallel([
-      Animated.spring(pop, { toValue: 1, friction: big ? 4 : 6, tension: big ? 70 : 110, useNativeDriver: true }),
+      // Grows into place and stops: no bounce, same easing as the rest of the suite.
+      Animated.timing(pop, { toValue: 1, duration: big ? 520 : 380, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
       Animated.timing(glow, { toValue: 1, duration: 700, delay: 150, useNativeDriver: true }),
     ]).start();
     const loops: Animated.CompositeAnimation[] = [];

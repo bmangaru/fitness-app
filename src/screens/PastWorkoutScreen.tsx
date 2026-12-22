@@ -14,7 +14,9 @@ import { addWorkout, bestsFor, Earned } from '../progress';
 import { defaultTrack, isCardio, levelLabel } from '../library';
 import Keypad, { Host, KeyField, useKeyTyping } from '../components/Keypad';
 import { FIELDS, FieldKey, Key, typedText } from '../keypad';
+import Animated from 'react-native-reanimated';
 import CardioRounds from '../components/CardioRounds';
+import { keypadIn, keypadOut, listEnter, listExit, listLayout } from '../motion';
 import { useData } from '../store';
 import { C } from '../theme';
 import type { SetEntry, WorkoutExercise } from '../types';
@@ -189,8 +191,9 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
 
         {exercises.map((we, ei) => {
           const ex = data.exercises.find((e) => e.id === we.exerciseId);
+          const copy = exercises.slice(0, ei).filter((x) => x.exerciseId === we.exerciseId).length;
           return (
-            <View key={`${we.exerciseId}-${ei}`} style={st.card}>
+            <Animated.View key={`${we.exerciseId}-${copy}`} entering={listEnter} exiting={listExit} layout={listLayout} style={st.card}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 }}>
                 <MuscleBadge muscle={ex?.muscle ?? 'other'} />
                 <Text style={{ flex: 1, color: C.text, fontSize: 17, fontWeight: '700' }} numberOfLines={1}>
@@ -227,8 +230,8 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
                 <Text style={[st.head, { flex: 1, textAlign: 'center' }]}>REPS</Text>
               </View>
               {we.sets.map((s, si) => (
+                <Animated.View key={si} entering={listEnter} layout={listLayout}>
                 <SwipeRow
-                  key={si}
                   onSwipe={(a) => setScrollOn(!a)}
                   onDelete={() => removeSet(ei, si)}
                 >
@@ -250,6 +253,7 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
                     ))}
                   </View>
                 </SwipeRow>
+                </Animated.View>
               ))}
               <Pressable
                 onPress={() => {
@@ -263,7 +267,7 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
               </Pressable>
               </>
               )}
-            </View>
+            </Animated.View>
           );
         })}
 
@@ -288,6 +292,7 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
             const lvl = levelLabel(ex?.equipment);
             const flow = flowFor(here.ei);
             return (
+              <Animated.View key="keypad" entering={keypadIn} exiting={keypadOut}>
               <Keypad
                 spec={FIELDS[here.f]}
                 title={`${cardio ? 'ROUND' : 'SET'} ${here.si + 1} · `}
@@ -298,6 +303,7 @@ export default function PastWorkoutScreen({ nav }: { nav: Nav }) {
                 onAction={onAction}
                 onHide={() => setFocus(null)}
               />
+              </Animated.View>
             );
           })()
         : null}

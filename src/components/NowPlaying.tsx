@@ -1,4 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { EASE, MOTION } from '../motion';
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MusicState } from '../../modules/suite-music';
@@ -84,20 +86,25 @@ export function MiniPlayer({ state, playlist, onControl, onStart, onOpen }: Omit
       onPress={onOpen}
       style={[st.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }]}
     >
-      {state?.artwork ? (
-        <Image source={{ uri: state.artwork }} style={{ width: 40, height: 40, borderRadius: 8 }} />
-      ) : (
-        <View style={[st.art, { width: 40, height: 40, borderRadius: 8 }]}>
-          <Ionicons name="musical-notes" size={18} color={C.purple} />
-        </View>
-      )}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={st.title} numberOfLines={1}>
-          {has ? state!.title : `Your "${playlist}" playlist`}
-        </Text>
-        <Text style={st.artist} numberOfLines={1}>
-          {has ? state!.artist || ' ' : 'Not playing'}
-        </Text>
+      {/* A new song cross-fades in over the old one. */}
+      <View style={{ flex: 1, height: 40 }}>
+        <Animated.View key={has ? `${state!.title}|${state!.artist}` : 'idle'} entering={songIn} exiting={songOut} style={[StyleSheet.absoluteFill, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+          {state?.artwork ? (
+            <Image source={{ uri: state.artwork }} style={{ width: 40, height: 40, borderRadius: 8 }} />
+          ) : (
+            <View style={[st.art, { width: 40, height: 40, borderRadius: 8 }]}>
+              <Ionicons name="musical-notes" size={18} color={C.purple} />
+            </View>
+          )}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={st.title} numberOfLines={1}>
+              {has ? state!.title : `Your "${playlist}" playlist`}
+            </Text>
+            <Text style={st.artist} numberOfLines={1}>
+              {has ? state!.artist || ' ' : 'Not playing'}
+            </Text>
+          </View>
+        </Animated.View>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -113,6 +120,9 @@ export function MiniPlayer({ state, playlist, onControl, onStart, onOpen }: Omit
     </Pressable>
   );
 }
+
+const songIn = FadeIn.duration(MOTION.fade).easing(EASE);
+const songOut = FadeOut.duration(MOTION.fade).easing(EASE);
 
 const st = StyleSheet.create({
   card: { backgroundColor: C.card, borderRadius: 18, padding: 14, gap: 12 },
