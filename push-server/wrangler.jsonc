@@ -6,7 +6,7 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "vars": {
-    "APNS_KEY_ID": "J4MHSMU4J3",
+    "APNS_KEY_ID": "K2QYGT3Q67",
     "APNS_TEAM_ID": "2QT89FAU2Y"
   },
   "durable_objects": {
