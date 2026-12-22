@@ -27,20 +27,34 @@ export type LiveInfo = {
 
 /** The rest countdown on the Lock Screen. Missing in Expo Go, so every call is optional. */
 type NativeModule = {
-  start(infoJson: string, body: string, endsAtMs: number, totalSec: number): Promise<void>;
+  start(info: LiveInfo, body: string, endsAtMs: number, totalSec: number): Promise<string>;
   update(endsAtMs: number, totalSec: number): Promise<void>;
   answer(feel: string): Promise<void>;
   end(): Promise<void>;
   read(): { endsAt: number; totalSec: number; feel?: string; feelFor?: string };
   isEnabled(): boolean;
+  status(): { last: string; at: number; running: number; enabled: boolean };
 };
 
 const Native = requireOptionalNativeModule<NativeModule>('LiftRest');
 
 export const isLiveRestAvailable = !!Native;
 
-export function startLiveRest(info: LiveInfo, body: string, endsAtMs: number, totalSec: number) {
-  Native?.start(JSON.stringify(info), body, endsAtMs, totalSec).catch(() => {});
+/** Starts the card. Resolves with what happened ("Started", or why not). */
+export function startLiveRest(info: LiveInfo, body: string, endsAtMs: number, totalSec: number): Promise<string> {
+  if (!Native) return Promise.resolve('Not in this build');
+  return Native.start(info, body, Math.round(endsAtMs), Math.round(totalSec)).catch((e: any) => `Lift couldn’t start it: ${e?.message ?? e}`);
+}
+
+export type LiveStatus = { last: string; at: number; running: number; enabled: boolean };
+
+/** For Setup: the last start's result and how many cards are running. null when not in this build. */
+export function liveRestStatus(): LiveStatus | null {
+  try {
+    return Native?.status?.() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function updateLiveRest(endsAtMs: number, totalSec: number) {

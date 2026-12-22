@@ -23,20 +23,6 @@ struct RestActivityAttributes: ActivityAttributes {
   var workout: String
 }
 
-/// The text the app sends when a rest starts.
-private struct LiveInfo: Codable {
-  var title: String
-  var subtitle: String
-  var overTitle: String
-  var overSub: String
-  var target: String
-  var last: String
-  var ask: String
-  var askId: String
-  var answer: String
-  var lines: [String: String]
-}
-
 /// The rest countdown on the Lock Screen (Live Activity), plus the shared rest state that the
 /// Lock Screen's buttons (−30 / +30 / Skip and the faces) change while the app is in the background.
 public class LiftRestModule: Module {
@@ -45,40 +31,68 @@ public class LiftRestModule: Module {
   public func definition() -> ModuleDefinition {
     Name("LiftRest")
 
-    /// info: the card's text as JSON, body for the "Rest over" notification, endsAt in ms.
-    AsyncFunction("start") { (infoJson: String, body: String, endsAtMs: Double, totalSec: Int) async in
+    /// info: the card's text (title, subtitle, …), body for the "Rest over" notification, endsAt in ms.
+    /// Each field is read on its own with a default, so one odd field can't stop the card.
+    /// Returns what happened, which is also saved for Setup's "Lock Screen card" row.
+    AsyncFunction("start") { (info: [String: Any], body: String, endsAtMs: Double, totalSec: Int) async -> String in
       self.save(endsAtMs: endsAtMs, totalSec: totalSec, body: body)
-      guard let data = infoJson.data(using: .utf8), let info = try? JSONDecoder().decode(LiveInfo.self, from: data) else { return }
+      func text(_ key: String) -> String { info[key] as? String ?? "" }
+      let askId = text("askId")
       // A new question clears the last answer.
-      self.store.set(info.askId, forKey: "lift.rest.askId")
-      if !info.askId.isEmpty && self.store.string(forKey: "lift.rest.feelFor") != info.askId {
+      self.store.set(askId, forKey: "lift.rest.askId")
+      if !askId.isEmpty && self.store.string(forKey: "lift.rest.feelFor") != askId {
         self.store.set("", forKey: "lift.rest.feel")
         self.store.set("", forKey: "lift.rest.feelFor")
       }
-      guard #available(iOS 16.2, *) else { return }
+      guard #available(iOS 16.2, *) else { return self.status("Needs iOS 16.2 or later") }
+      var lines: [String: String] = [:]
+      if let raw = info["lines"] as? [String: Any] {
+        for (k, v) in raw { if let v = v as? String { lines[k] = v } }
+      }
       let state = RestActivityAttributes.ContentState(
         endsAt: Date(timeIntervalSince1970: endsAtMs / 1000),
         totalSec: totalSec,
-        title: info.title,
-        subtitle: info.subtitle,
-        overTitle: info.overTitle,
-        overSub: info.overSub,
-        target: info.target,
-        last: info.last,
-        ask: info.ask,
-        answer: info.answer,
-        lines: info.lines
+        title: text("title"),
+        subtitle: text("subtitle"),
+        overTitle: text("overTitle"),
+        overSub: text("overSub"),
+        target: text("target"),
+        last: text("last"),
+        ask: text("ask"),
+        answer: text("answer"),
+        lines: lines
       )
       // One card at a time: the old one goes when a new rest starts.
       for activity in Activity<RestActivityAttributes>.activities {
         await activity.end(nil, dismissalPolicy: .immediate)
       }
-      guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-      _ = try? Activity.request(
-        attributes: RestActivityAttributes(workout: "lift"),
-        content: ActivityContent(state: state, staleDate: state.endsAt),
-        pushType: nil
-      )
+      guard ActivityAuthorizationInfo().areActivitiesEnabled else { return self.status("Live Activities are off for Lift") }
+      do {
+        _ = try Activity.request(
+          attributes: RestActivityAttributes(workout: "lift"),
+          content: ActivityContent(state: state, staleDate: state.endsAt),
+          pushType: nil
+        )
+        return self.status("Started")
+      } catch {
+        return self.status("iOS refused it: \(error.localizedDescription)")
+      }
+    }
+
+    /// What happened the last time a card was started, and how many are running now.
+    Function("status") { () -> [String: Any] in
+      var running = 0
+      var enabled = false
+      if #available(iOS 16.2, *) {
+        running = Activity<RestActivityAttributes>.activities.filter { $0.activityState == .active }.count
+        enabled = ActivityAuthorizationInfo().areActivitiesEnabled
+      }
+      return [
+        "last": self.store.string(forKey: "lift.rest.status") ?? "",
+        "at": self.store.double(forKey: "lift.rest.statusAt"),
+        "running": running,
+        "enabled": enabled,
+      ]
     }
 
     AsyncFunction("update") { (endsAtMs: Double, totalSec: Int) async in
@@ -127,6 +141,12 @@ public class LiftRestModule: Module {
       if #available(iOS 16.2, *) { return ActivityAuthorizationInfo().areActivitiesEnabled }
       return false
     }
+  }
+
+  private func status(_ text: String) -> String {
+    store.set(text, forKey: "lift.rest.status")
+    store.set(Date().timeIntervalSince1970 * 1000, forKey: "lift.rest.statusAt")
+    return text
   }
 
   private func save(endsAtMs: Double, totalSec: Int, body: String?) {

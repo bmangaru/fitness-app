@@ -61,11 +61,11 @@ export type RestInfo = LiveInfo & { body: string };
 let lastBody = 'Time for your next set';
 
 /** Starts a rest: schedules "Rest over" and shows the Lock Screen countdown. */
-export function beginRest(endsAt: number, totalSec: number, info: RestInfo) {
+export function beginRest(endsAt: number, totalSec: number, info: RestInfo): Promise<string> {
   lastBody = info.body;
   scheduleRestEnd((endsAt - Date.now()) / 1000, info.body);
   const { body, ...live } = info;
-  startLiveRest(live, body, endsAt, totalSec);
+  return startLiveRest(live, body, endsAt, totalSec);
 }
 
 /** The rest got longer or shorter (‹ › in the app). */

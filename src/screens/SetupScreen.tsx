@@ -8,6 +8,8 @@ import React, { useEffect, useState } from 'react';
 import { ActionSheetIOS, Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
+import { liveRestStatus, LiveStatus } from '../../modules/lift-rest';
+import { beginRest } from '../rest';
 import { Group, Row } from '../components/SettingsList';
 import { TopBar } from '../components/ui';
 import * as haptic from '../haptics';
@@ -38,6 +40,37 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
   const { data, update } = useData();
   const s = data.settings;
   const [notif, setNotif] = useState<'on' | 'off' | 'ask' | null>(null);
+  const [live, setLive] = useState<LiveStatus | null>(() => liveRestStatus());
+  const [testing, setTesting] = useState(false);
+
+  // The Lock Screen card's last start, re-read when you come back to Lift.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && setLive(liveRestStatus()));
+    return () => sub.remove();
+  }, []);
+
+  const testCard = async () => {
+    if (data.active) return Alert.alert('Finish your workout first', 'The test would replace your rest timer.');
+    haptic.tap();
+    setTesting(true);
+    await beginRest(Date.now() + 30_000, 30, {
+      title: 'Test card',
+      subtitle: 'Lock your phone to see it',
+      overTitle: 'Test over',
+      overSub: 'The Lock Screen card works',
+      target: '',
+      last: '',
+      ask: '',
+      askId: '',
+      answer: '',
+      lines: { easy: '', right: '', pushed: '', much: '' },
+      body: 'Test card: rest over',
+    });
+    setTimeout(() => {
+      setLive(liveRestStatus());
+      setTesting(false);
+    }, 1200);
+  };
 
   // Whether rest alerts can show. Re-checked when you come back from Settings.
   useEffect(() => {
@@ -184,6 +217,21 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
             }
             onPress={() => nav.open({ name: 'sheet' })}
           />
+        </Group>
+
+        <Group label="LOCK SCREEN CARD" note="Starts a 30-second rest card. Lock your phone to check it, then come back here: the line above says what happened.">
+          <Row
+            icon="phone-portrait-outline"
+            color={C.blue}
+            bg={C.blueDeep}
+            title="Last start"
+            sub={
+              live
+                ? `${live.last || 'Not started yet'}${live.at ? ` · ${ago(live.at)}, ${new Date(live.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''} · ${live.running} running${live.enabled ? '' : ' · Live Activities off'}`
+                : 'Not in this build'
+            }
+          />
+          <Row icon="play-outline" color={C.blue} bg={C.blueDeep} title={testing ? 'Starting…' : 'Test Lock Screen card'} onPress={testing ? undefined : testCard} />
         </Group>
 
         <Group label="BACKUP" note="Save a backup to iCloud Drive with “Save to Files”. Restoring replaces what’s in Lift; your Google Sheet link isn’t in the file.">
