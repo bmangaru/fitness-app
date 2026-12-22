@@ -44,6 +44,8 @@ const settings = (goal = 3): Settings => ({
   streakSaver: true,
   monthlyAlerts: true,
   reminder: { on: false, days: [], minute: 0 },
+  comebackSince: null,
+  lastBackupAt: null,
 });
 
 // Sunday Dec 20 2026 starts the week of Mon Dec 21.
