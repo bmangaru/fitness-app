@@ -8,7 +8,8 @@ import React, { useEffect, useState } from 'react';
 import { ActionSheetIOS, Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
-import { liveRestStatus, LiveStatus } from '../../modules/lift-rest';
+import { liveRestStatus, LiveStatus, pushStatus } from '../../modules/lift-rest';
+import { lastPush, looksLikeKey } from '../push';
 import { beginRest } from '../rest';
 import { Group, Row } from '../components/SettingsList';
 import { TopBar } from '../components/ui';
@@ -42,6 +43,36 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
   const [notif, setNotif] = useState<'on' | 'off' | 'ask' | null>(null);
   const [live, setLive] = useState<LiveStatus | null>(() => liveRestStatus());
   const [testing, setTesting] = useState(false);
+  const [pushLine, setPushLine] = useState('');
+
+  const refreshPush = async () => {
+    if (!data.settings.pushKey) return setPushLine('');
+    const local = pushStatus();
+    const server = await lastPush(data.settings.pushKey, data.settings.pushDevice);
+    setPushLine(`${local?.sent ? `${local.sent} · ` : ''}Last push: ${server}`);
+  };
+  useEffect(() => {
+    refreshPush();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.settings.pushKey]);
+
+  const setPushKey = () => {
+    const save = (k: string) => {
+      const key = k.trim();
+      if (key && !looksLikeKey(key)) return Alert.alert('That doesn’t look like the key', 'Paste the whole code from lift-push-key.txt (letters a–f and numbers).');
+      haptic.success();
+      update((d) => ({ ...d, settings: { ...d.settings, pushKey: key } }));
+    };
+    const ask = () => Alert.prompt('Push server key', 'Paste Lift’s key from lift-push-key.txt.', save, 'secure-text', '');
+    if (!data.settings.pushKey) return ask();
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: 'Push server', options: ['Change key', 'Turn off', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2, userInterfaceStyle: 'dark' },
+      (i) => {
+        if (i === 0) ask();
+        if (i === 1) save('');
+      },
+    );
+  };
 
   // The Lock Screen card's last start, re-read when you come back to Lift.
   useEffect(() => {
@@ -53,11 +84,11 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
     if (data.active) return Alert.alert('Finish your workout first', 'The test would replace your rest timer.');
     haptic.tap();
     setTesting(true);
-    await beginRest(Date.now() + 30_000, 30, {
+    await beginRest(Date.now() + 20_000, 20, {
       title: 'Test card',
-      subtitle: 'Lock your phone to see it',
+      subtitle: 'Lock your phone and watch it reach 0:00',
       overTitle: 'Test over',
-      overSub: 'The Lock Screen card works',
+      overSub: data.settings.pushKey ? 'Turned green by the push server' : 'The Lock Screen card works',
       target: '',
       last: '',
       ask: '',
@@ -70,6 +101,7 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
       setLive(liveRestStatus());
       setTesting(false);
     }, 1200);
+    setTimeout(refreshPush, 25_000);
   };
 
   // Whether rest alerts can show. Re-checked when you come back from Settings.
@@ -219,7 +251,16 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
           />
         </Group>
 
-        <Group label="LOCK SCREEN CARD" note="Starts a 30-second rest card. Lock your phone to check it, then come back here: the line above says what happened.">
+        <Group label="LOCK SCREEN CARD" note="The test starts a 20-second rest card. Lock your phone: at 0:00 it should turn green right away (that's the push server). Then come back here to see what happened.">
+          <Row
+            icon="paper-plane-outline"
+            color={C.blue}
+            bg={C.blueDeep}
+            title="Push server"
+            value={s.pushKey ? 'On' : 'Off'}
+            sub={s.pushKey ? pushLine || 'Checking…' : 'Paste Lift’s key to turn the card green on time'}
+            onPress={setPushKey}
+          />
           <Row
             icon="phone-portrait-outline"
             color={C.blue}

@@ -103,6 +103,10 @@ export type Settings = {
   comebackSince: number | null;
   /** When a backup was last saved (ms), or null. */
   lastBackupAt: number | null;
+  /** Lift's key for the push server (empty = off). Never in backups or the sheet. */
+  pushKey: string;
+  /** A random id for this phone on the push server. */
+  pushDevice: string;
 };
 
 /** Medals earned so far: { [medalId]: { tierIndex, dates: [ISO per tier] } }. Only used to spot new tiers. */

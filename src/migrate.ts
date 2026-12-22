@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS: Settings = {
   reminder: { on: false, days: [1, 3, 5], minute: 17 * 60 },
   comebackSince: null,
   lastBackupAt: null,
+  pushKey: '',
+  pushDevice: '',
 };
 
 const ROUTINES = [

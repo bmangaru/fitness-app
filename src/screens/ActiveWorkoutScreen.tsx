@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
-import { answerLiveRest, endLiveRest, readLiveRest } from '../../modules/lift-rest';
+import { answerLiveRest, dingIfHeadphones, endLiveRest, readLiveRest } from '../../modules/lift-rest';
 import { isMusicAvailable } from '../../modules/suite-music';
 import ExercisePicker from '../components/ExercisePicker';
 import { MiniPlayer } from '../components/NowPlaying';
@@ -67,6 +67,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         return;
       }
       haptic.success();
+      // Only right at the end, not when you reopen Lift long after.
+      if (now - rest.endsAt < 3000) dingIfHeadphones();
       endLiveRest(); // the "Rest over" alert is left alone, it's going off now
       update((d) => ({ ...d, rest: null }));
       return;

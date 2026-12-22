@@ -112,6 +112,7 @@ enum RestControl {
       state.endsAt = endsAt
       state.totalSec = RestStore.totalSec
       await activity.update(ActivityContent(state: state, staleDate: endsAt))
+      await PushClient.schedule(state: state, at: endsAt)
     }
     scheduleNotification(in: (ends - now) / 1000)
   }
@@ -128,17 +129,26 @@ enum RestControl {
       guard !state.ask.isEmpty else { continue }
       state.answer = feel
       await activity.update(ActivityContent(state: state, staleDate: state.endsAt))
+      // The push at the end of rest carries the whole card, so it must know the answer too.
+      if state.endsAt > Date() { await PushClient.schedule(state: state, at: state.endsAt) }
     }
   }
 
   /// Ends the rest now: the card goes away and no "Rest over" alert comes.
   @available(iOS 16.2, *)
+  /// Skip rest: the card stays and turns to "Time for set 3 · try 110 × 10" right away.
+  /// Lift sees the rest ended now and closes the card when you open it.
   static func skip() async {
-    RestStore.endsAtMs = 0
+    let now = Date()
+    RestStore.endsAtMs = now.timeIntervalSince1970 * 1000
     UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [restNotificationId])
     for activity in Activity<RestActivityAttributes>.activities {
-      await activity.end(nil, dismissalPolicy: .immediate)
+      var state = activity.content.state
+      state.endsAt = now
+      await activity.update(ActivityContent(state: state, staleDate: now))
     }
+    // Already showing "Time for set 3": the push server has nothing left to do.
+    await PushClient.cancel()
   }
 
   static func scheduleNotification(in seconds: Double) {
@@ -199,5 +209,54 @@ struct SkipRestIntent: LiveActivityIntent {
   func perform() async throws -> some IntentResult {
     await RestControl.skip()
     return .result()
+  }
+}
+
+// ---------------- Push server ----------------
+// Lift's Cloudflare Worker (push-server/) turns the card green the moment rest ends, using Apple's
+// push service, so it doesn't wait for iOS to redraw it. Same code as in modules/lift-rest. The app
+// saves the server's address, Lift's key and a random phone id in the App Group; the card's push
+// token is saved when iOS hands it over. Without a key, nothing is sent and the card works as before.
+
+enum PushClient {
+  private static let store = UserDefaults(suiteName: "group.com.brianmangaru.music") ?? .standard
+
+  /// Ask the server to send this card at `at`. Dates in it go out Apple-style, as ActivityKit reads them.
+  static func schedule<State: Encodable>(state: State, at: Date) async {
+    guard let stateData = try? JSONEncoder().encode(state), let stateObject = try? JSONSerialization.jsonObject(with: stateData) else { return }
+    let token = store.string(forKey: "lift.push.token") ?? ""
+    guard !token.isEmpty else { return }
+    let ms = at.timeIntervalSince1970 * 1000
+    await post("/schedule", [
+      "token": token,
+      "updates": [["at": ms, "state": stateObject, "staleDate": ms]],
+    ])
+  }
+
+  static func cancel() async {
+    await post("/cancel", [:])
+  }
+
+  private static func post(_ path: String, _ extra: [String: Any]) async {
+    let base = store.string(forKey: "lift.push.url") ?? ""
+    let key = store.string(forKey: "lift.push.key") ?? ""
+    let device = store.string(forKey: "lift.push.device") ?? ""
+    guard !base.isEmpty, !key.isEmpty, !device.isEmpty, let url = URL(string: base + path) else { return }
+    var body: [String: Any] = ["app": "lift", "device": device]
+    for (k, v) in extra { body[k] = v }
+    guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+    var request = URLRequest(url: url, timeoutInterval: 10)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(key, forHTTPHeaderField: "X-Suite-Key")
+    request.httpBody = data
+    let result: String
+    if let reply = try? await URLSession.shared.data(for: request), let http = reply.1 as? HTTPURLResponse {
+      result = http.statusCode == 200 ? "Server got it" : "Server said \(http.statusCode)"
+    } else {
+      result = "Couldn't reach the server"
+    }
+    store.set(result, forKey: "lift.push.sent")
+    store.set(Date().timeIntervalSince1970 * 1000, forKey: "lift.push.sentAt")
   }
 }

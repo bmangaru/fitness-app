@@ -123,10 +123,10 @@ private struct Resting: View {
             Answered(state: state)
           }
           HStack(spacing: 8) {
-            Button(intent: AdjustRestIntent(seconds: -30)) { BigButton(label: "−30", unit: "sec") }
-            Button(intent: AdjustRestIntent(seconds: 30)) { BigButton(label: "+30", unit: "sec") }
+            // Fixed widths: −30 and +30 the same size, Skip takes the rest.
+            Button(intent: AdjustRestIntent(seconds: -30)) { BigButton(label: "−30", unit: "sec", width: 88) }
+            Button(intent: AdjustRestIntent(seconds: 30)) { BigButton(label: "+30", unit: "sec", width: 88) }
             Button(intent: SkipRestIntent()) { BigButton(label: "Skip rest", fill: blueSolid) }
-              .layoutPriority(1)
           }
           .buttonStyle(.plain)
         }
@@ -159,7 +159,9 @@ private struct RestOver: View {
         Spacer(minLength: 0)
       }
 
-      if asking {
+      // The target comes first here: the push that turns the card green can't know about
+      // a face tapped in the meantime, so the faces only show when there's no target.
+      if state.target.isEmpty && asking {
         if #available(iOS 17.0, *) {
           Faces()
         }
@@ -221,14 +223,16 @@ private struct BigButton: View {
   let label: String
   var unit: String? = nil
   var fill: Color = card
+  /// Fixed width, or nil to fill the space left.
+  var width: CGFloat? = nil
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 3) {
-      Text(label).font(.system(size: 17, weight: .heavy)).foregroundColor(text)
+      Text(label).font(.system(size: 17, weight: .heavy)).foregroundColor(text).lineLimit(1)
       if let unit = unit {
-        Text(unit).font(.system(size: 12, weight: .semibold)).foregroundColor(faint)
+        Text(unit).font(.system(size: 12, weight: .semibold)).foregroundColor(faint).lineLimit(1)
       }
     }
-    .frame(maxWidth: .infinity)
+    .frame(minWidth: width, maxWidth: width ?? .infinity)
     .frame(height: 42)
     .background(fill)
     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))

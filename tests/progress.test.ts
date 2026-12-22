@@ -46,6 +46,8 @@ const settings = (goal = 3): Settings => ({
   reminder: { on: false, days: [], minute: 0 },
   comebackSince: null,
   lastBackupAt: null,
+  pushKey: '',
+  pushDevice: '',
 });
 
 // Sunday Dec 20 2026 starts the week of Mon Dec 21.

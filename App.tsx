@@ -22,6 +22,8 @@ import WorkoutDetailScreen from './src/screens/WorkoutDetailScreen';
 import WorkoutScreen from './src/screens/WorkoutScreen';
 import * as haptic from './src/haptics';
 import { allMedalProgress, diffMedals } from './src/progress';
+import { configurePush } from './modules/lift-rest';
+import { newDeviceId, PUSH_URL } from './src/push';
 import { scheduleAlerts } from './src/reminders';
 import { DataProvider, useData } from './src/store';
 import { C } from './src/theme';
@@ -92,6 +94,18 @@ function Router() {
   }, []);
   // Swiped away: it's already off screen, so just drop it.
   const dismissed = useCallback((key: number) => setPages((s) => s.filter((e) => e.key !== key)), []);
+
+  // The push server: give this phone an id once, and keep the native side up to date.
+  useEffect(() => {
+    if (!ready) return;
+    const { pushKey, pushDevice } = data.settings;
+    if (!pushDevice) {
+      update((d) => ({ ...d, settings: { ...d.settings, pushDevice: newDeviceId() } }));
+      return;
+    }
+    configurePush(PUSH_URL, pushKey, pushDevice);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, data.settings.pushKey, data.settings.pushDevice]);
 
   // Old streak / monthly / reminder alerts from earlier versions get cleared once.
   useEffect(() => {

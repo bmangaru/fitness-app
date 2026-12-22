@@ -33,6 +33,10 @@ type NativeModule = {
   end(): Promise<void>;
   read(): { endsAt: number; totalSec: number; feel?: string; feelFor?: string };
   isEnabled(): boolean;
+  headphones(): boolean;
+  configurePush(url: string, key: string, device: string): void;
+  pushStatus(): { sent: string; at: number; hasToken: boolean };
+  ding(): Promise<void>;
   status(): { last: string; at: number; running: number; enabled: boolean };
 };
 
@@ -77,6 +81,29 @@ export function readLiveRest(): { endsAt: number; totalSec: number; feel: Feel |
     if (!r) return null;
     const feel = r.feel && ['easy', 'right', 'pushed', 'much'].includes(r.feel) ? (r.feel as Feel) : null;
     return { endsAt: r.endsAt, totalSec: r.totalSec, feel, feelFor: r.feelFor ?? '' };
+  } catch {
+    return null;
+  }
+}
+
+/** Rest over while Lift is open: a ding, but only with headphones in (it would play even on silent). */
+export function dingIfHeadphones() {
+  try {
+    if (Native?.headphones?.()) Native.ding().catch(() => {});
+  } catch {}
+}
+
+/** Tell the native side where the push server is and Lift's key. An empty key turns push off. */
+export function configurePush(url: string, key: string, device: string) {
+  try {
+    Native?.configurePush?.(url, key, device);
+  } catch {}
+}
+
+/** The last thing Lift sent the push server, for Setup. */
+export function pushStatus(): { sent: string; at: number; hasToken: boolean } | null {
+  try {
+    return Native?.pushStatus?.() ?? null;
   } catch {
     return null;
   }

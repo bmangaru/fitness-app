@@ -42,6 +42,7 @@ export default function WorkloadSheet({
           <View style={{ gap: 4 }}>
             <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }}>How was {a.name}?</Text>
             <Text style={{ color: C.sub, fontSize: 14 }}>{a.summary}</Text>
+            <Text style={{ color: C.blueSoft, fontSize: 13, fontWeight: '600' }}>Think about your last set.</Text>
           </View>
 
           <View style={{ flexDirection: 'row', gap: 8 }}>
