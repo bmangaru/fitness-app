@@ -35,19 +35,18 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
   const preview = useMemo(() => (data.active ? finishWorkout(data.active, unfinished) : null), [unfinished]); // eslint-disable-line react-hooks/exhaustive-deps
   const what = useMemo(() => (preview ? previewWorkout(data.workouts, data.settings, preview) : null), [preview]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const goToWorkout = (id: string) => {
-    nav.home('history');
-    nav.open({ name: 'workout', id });
-  };
+  // After saving, go straight back to the Workout tab: its ring already shows the new
+  // workout, and this summary has already shown everything else.
+  const backToWorkoutTab = () => nav.home('workout');
 
   if (celebrate) {
     return (
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         <MedalPopup
           medals={celebrate.medals}
-          onClose={() => goToWorkout(celebrate.id)}
+          onClose={backToWorkoutTab}
           onSeeMedals={() => {
-            nav.home('history');
+            nav.home('workout');
             nav.open({ name: 'medals' });
           }}
         />
@@ -65,7 +64,7 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
     const r = addWorkout({ ...data, active: null, rest: null }, final);
     update(() => r.data);
     if (r.newlyEarned.length) setCelebrate({ medals: r.newlyEarned, id: final.id });
-    else goToWorkout(final.id);
+    else backToWorkoutTab();
   };
 
   // For test runs: nothing is saved, nothing shows in History or Progress.

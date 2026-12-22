@@ -114,8 +114,7 @@ export default function Keypad({
             accessibilityRole="button"
             accessibilityLabel={action.label}
           >
-            {action.kind === 'go' ? <Ionicons name="checkmark" size={18} color={C.bg} /> : null}
-            <Text style={{ color: action.kind === 'go' ? C.bg : '#FFFFFF', fontSize: action.kind === 'go' ? 15 : 18, fontWeight: '800' }} numberOfLines={1}>
+            <Text style={{ color: action.kind === 'go' ? C.bg : '#FFFFFF', fontSize: action.kind === 'go' ? 16 : 18, fontWeight: '800', textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit>
               {action.label}
             </Text>
           </Pressable>
