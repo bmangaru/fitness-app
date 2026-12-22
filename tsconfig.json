@@ -7,6 +7,7 @@
     "node_modules",
     "tests",
     "ios",
-    "android"
+    "android",
+    "push-server"
   ]
 }

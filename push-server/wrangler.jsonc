@@ -1,0 +1,17 @@
+// The suite's push server: a Cloudflare Worker that updates Live Activities at an exact time.
+// Deploy from this folder with `npx wrangler deploy`. Secrets (the Apple key and each app's
+// key) are set with `npx wrangler secret put …` and never live in this repo.
+{
+  "name": "suite-push",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "APNS_KEY_ID": "J4MHSMU4J3",
+    "APNS_TEAM_ID": "2QT89FAU2Y"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "PLANS", "class_name": "PushPlan" }]
+  },
+  // The free plan uses SQLite-backed Durable Objects.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PushPlan"] }]
+}
