@@ -15,6 +15,9 @@ import { FIELDS, FieldKey, Key, typedText } from '../keypad';
 import RestChip from '../components/RestChip';
 import Face from '../components/Face';
 import WorkloadSheet from '../components/WorkloadSheet';
+import PlateauCard from '../components/PlateauCard';
+import { detectPlateau, type Plateau } from '../plateau';
+import { suggestFeel } from '../suggest';
 import { notesSummary } from '../notes';
 import { exerciseDone, feelLabel, firstSets, nextTimeText, Plan, planIn, rangeText, restInfo, retarget, sessionsOf, shortNext } from '../plan';
 import SwipeRow from '../components/SwipeRow';
@@ -29,7 +32,7 @@ import { beginRest, endRest, moveRest } from '../rest';
 import { useData } from '../store';
 import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
-import type { Data, Exercise, Feel, Rest, SetEntry, WeightKind, Workout } from '../types';
+import type { CoachChoice, Data, Exercise, Feel, Rest, SetEntry, WeightKind, Workout, WorkoutExercise } from '../types';
 
 /** A set in the card's LAST · TODAY column: "110 × 10", "35 × 6" (help, under the HELP column) or "12" (bodyweight reps). */
 function cellText(s: { weight: number; reps: number }, kind?: WeightKind) {
@@ -60,6 +63,15 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   const lastSync = useRef(0);
   const lastFeelCheck = useRef(0);
   const [askEi, setAskEi] = useState<number | null>(null);
+  // Replace exercise: which card is being swapped out.
+  const [replaceEi, setReplaceEi] = useState<number | null>(null);
+  // "Set 3 removed · Undo": what was removed and how to put it back, for about 5 seconds.
+  const [undo, setUndo] = useState<{ text: string; restore: () => void; key: number } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo((u) => (u?.key === undo.key ? null : u)), 5000);
+    return () => clearTimeout(t);
+  }, [undo]);
 
   const rest = data.rest;
   const dataRef = useRef(data);
@@ -121,6 +133,16 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     for (const id of exerciseIds.split(',').filter(Boolean)) m.set(id, planIn(data, id, offDay));
     return m;
   }, [data.workouts, data.exercises, comebackSince, exerciseIds, offDay]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The plateau coach: an exercise with no new best in 3 sessions (src/plateau.ts).
+  const plateaus = useMemo(() => {
+    const m = new Map<string, Plateau | null>();
+    for (const id of exerciseIds.split(',').filter(Boolean)) {
+      const ex = data.exercises.find((e) => e.id === id);
+      m.set(id, detectPlateau(ex, sessionsOf(data.workouts, id), ex?.coach));
+    }
+    return m;
+  }, [data.workouts, data.exercises, exerciseIds]);
 
   // Off day switched, or a rep range changed: sets you haven't ticked or typed in follow the new targets.
   const seen = useRef(new Map<string, { weight: number; reps: number }[]>());
@@ -229,11 +251,15 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     const done = we.sets.filter(counts);
     const top = done.length ? Math.max(...done.map((s) => s.weight)) : 0;
     const earlier = sessionsOf(data.workouts, we.exerciseId);
+    const targets = plans.get(we.exerciseId)?.targets;
+    const t = targets?.length ? targets.map((x) => x.reps) : [];
+    const tText = !t.length ? '' : t.every((r) => r === t[0]) ? ` · target ${t[0]}` : ` · targets ${t.join(', ')}`;
     return {
       name: ex?.name ?? 'it',
-      summary: `${done.length} set${done.length === 1 ? '' : 's'} · ${ex?.kind === 'bodyweight' ? `${done.map((s) => s.reps).join(', ')} reps` : `${ex?.kind === 'assisted' ? `${fmt(-top)} lb help` : `${fmt(top)} lb`} · ${done.map((s) => s.reps).join(', ')}`}`,
+      summary: `${ex?.kind === 'bodyweight' ? 'Bodyweight' : ex?.kind === 'assisted' ? `${fmt(-top)} lb help` : `${fmt(top)} lb`}${tText}`,
       feel: we.feel,
       next: (f: Feel) => nextTimeText(ex, we.sets, f, earlier, offDay),
+      suggest: suggestFeel(we.sets, targets, ex?.kind ?? 'weights', previousFor(data.workouts, we.exerciseId)),
     };
   };
 
@@ -333,14 +359,27 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     }));
   };
 
-  /** Swiped away: no question asked, the swipe was the decision. */
+  /** Swiped away: no question asked, the swipe was the decision. Undo puts it back for 5 seconds. */
   const deleteSet = (ei: number, si: number) => {
     haptic.thud();
     setFocus(null);
+    const removed = w.exercises[ei]?.sets[si];
+    const exId = w.exercises[ei]?.exerciseId;
     edit(
       (w) => ({ ...w, exercises: w.exercises.map((ex, i) => (i !== ei ? ex : { ...ex, sets: ex.sets.filter((_, j) => j !== si) })) }),
       (r) => (r && r.exerciseIndex === ei && r.setIndex > si ? { ...r, setIndex: r.setIndex - 1 } : r),
     );
+    if (!removed) return;
+    const cardio = isCardio(exerciseOf(exId));
+    setUndo({
+      key: Date.now(),
+      text: `${cardio ? 'Round' : 'Set'} ${si + 1} removed`,
+      restore: () =>
+        edit(
+          (w) => ({ ...w, exercises: w.exercises.map((ex, i) => (i !== ei || ex.exerciseId !== exId ? ex : { ...ex, sets: [...ex.sets.slice(0, si), removed, ...ex.sets.slice(si)] })) }),
+          (r) => (r && r.exerciseIndex === ei && r.setIndex >= si ? { ...r, setIndex: r.setIndex + 1 } : r),
+        ),
+    });
   };
 
   // ---------------- Exercises ----------------
@@ -366,22 +405,60 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     );
   };
 
-  const removeExercise = (ei: number) =>
-    Alert.alert(`Remove ${nameOf(w.exercises[ei].exerciseId)}?`, 'Its sets in this workout will be removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () => {
-          haptic.thud();
-          if (rest?.exerciseIndex === ei) endRest();
-          edit(
-            (w) => ({ ...w, exercises: w.exercises.filter((_, i) => i !== ei) }),
-            (r) => (!r || r.exerciseIndex === ei ? null : r.exerciseIndex > ei ? { ...r, exerciseIndex: r.exerciseIndex - 1 } : r),
-          );
-        },
+  /** Removed from the menu: gone at once, with Undo for 5 seconds instead of a question first. */
+  const removeExercise = (ei: number) => {
+    const removed = w.exercises[ei];
+    if (!removed) return;
+    haptic.thud();
+    if (rest?.exerciseIndex === ei) endRest();
+    edit(
+      (w) => ({ ...w, exercises: w.exercises.filter((_, i) => i !== ei) }),
+      (r) => (!r || r.exerciseIndex === ei ? null : r.exerciseIndex > ei ? { ...r, exerciseIndex: r.exerciseIndex - 1 } : r),
+    );
+    setUndo({
+      key: Date.now(),
+      text: `${nameOf(removed.exerciseId)} removed`,
+      restore: () =>
+        edit(
+          (w) => ({ ...w, exercises: [...w.exercises.slice(0, ei), removed, ...w.exercises.slice(ei)] }),
+          (r) => (r && r.exerciseIndex >= ei ? { ...r, exerciseIndex: r.exerciseIndex + 1 } : r),
+        ),
+    });
+  };
+
+  /**
+   * Replace exercise: the new one takes this card's place. Sets you haven't done move over (today's
+   * targets for the new one when it has history); done sets stay with the old one, just above it.
+   */
+  const replaceExercise = (ei: number, newId: string) => {
+    setReplaceEi(null);
+    const old = w.exercises[ei];
+    if (!old || newId === old.exerciseId) return;
+    haptic.tap();
+    const done = old.sets.filter((s) => s.done);
+    const open = old.sets.filter((s) => !s.done);
+    edit(
+      (w, d) => {
+        const planned = planIn(d, newId, !!w.offDay);
+        const sets = planned ? firstSets(d, newId, !!w.offDay) : open.length ? open.map((s) => ({ ...s, done: false, doneAt: undefined })) : firstSets(d, newId, !!w.offDay);
+        const fresh: WorkoutExercise = { exerciseId: newId, sets };
+        const list = [...w.exercises];
+        if (done.length) list.splice(ei, 1, { ...old, sets: done }, fresh);
+        else list.splice(ei, 1, fresh);
+        return { ...w, exercises: list };
       },
-    ]);
+      (r) => {
+        if (!r) return r;
+        if (done.length && r.exerciseIndex > ei) return { ...r, exerciseIndex: r.exerciseIndex + 1 };
+        if (!done.length && r.exerciseIndex === ei) return null;
+        return r;
+      },
+    );
+    if (!done.length && rest?.exerciseIndex === ei) endRest();
+  };
+
+  /** The plateau coach's choice, saved on the exercise (counted from today's workout). */
+  const coach = (id: string, choice: CoachChoice) => editExercise(id, { coach: { choice, at: w.startedAt } });
 
   const editExercise = (id: string, patch: Partial<Exercise>) =>
     update((d) => ({ ...d, exercises: d.exercises.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
@@ -392,17 +469,21 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     haptic.tap();
     // Setup notes show their values right on the button ("Setup notes · Seat 4 · Knee pad 3").
     const notes = notesSummary(ex.notes);
-    const options = ['Edit cue', notes ? `Setup notes · ${notes}` : 'Setup notes', 'History', 'Rep range and rest', 'Move up', 'Move down', 'Remove from workout', 'Cancel'];
+    const options = ['Edit cue', notes ? `Setup notes · ${notes}` : 'Setup notes', 'History', 'Replace exercise', 'Rep range and rest', 'Move up', 'Move down', 'Remove from workout', 'Cancel'];
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: ex.name, options, destructiveButtonIndex: 6, cancelButtonIndex: 7, userInterfaceStyle: 'dark' },
+      { title: ex.name, options, destructiveButtonIndex: 7, cancelButtonIndex: 8, userInterfaceStyle: 'dark' },
       (i) => {
         if (i === 0) Alert.prompt('Cue', `Shown under ${ex.name} every time.`, (t) => editExercise(ex.id, { cue: t.trim() }), 'plain-text', ex.cue);
         if (i === 1) nav.open({ name: 'setupNotes', id: ex.id });
         if (i === 2) nav.open({ name: 'exerciseHistory', id: ex.id });
-        if (i === 3) nav.open({ name: 'exercise', id: ex.id });
-        if (i === 4) moveExercise(ei, -1);
-        if (i === 5) moveExercise(ei, 1);
-        if (i === 6) removeExercise(ei);
+        if (i === 3) {
+          setFocus(null);
+          setReplaceEi(ei);
+        }
+        if (i === 4) nav.open({ name: 'exercise', id: ex.id });
+        if (i === 5) moveExercise(ei, -1);
+        if (i === 6) moveExercise(ei, 1);
+        if (i === 7) removeExercise(ei);
       },
     );
   };
@@ -698,7 +779,29 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                 </Pressable>
               </View>
 
-              {plan?.comeback ? (
+              {(() => {
+                const pl = plateaus.get(we.exerciseId);
+                if (!pl || !ex || offDay || plan?.kind === 'comeback' || plan?.kind === 'light') return null;
+                return (
+                  <PlateauCard
+                    plateau={pl}
+                    onLight={() => coach(ex.id, 'light')}
+                    onSwap={() => {
+                      coach(ex.id, 'swap');
+                      setFocus(null);
+                      setReplaceEi(ei);
+                    }}
+                    onKeep={() => coach(ex.id, 'keep')}
+                  />
+                );
+              })()}
+
+              {plan?.kind === 'light' ? (
+                <View style={[st.note, { backgroundColor: '#332B14' }]}>
+                  <Ionicons name="arrow-down-circle-outline" size={18} color="#F2C14E" />
+                  <Text style={[st.noteText, { color: '#FBE7A8' }]}>{plan.note}</Text>
+                </View>
+              ) : plan?.comeback ? (
                 <View style={[st.note, { backgroundColor: '#10302E' }]}>
                   <Ionicons name="sunny-outline" size={18} color="#3FD0C9" />
                   <Text style={[st.noteText, { color: '#BFF2EC' }]}>
@@ -759,8 +862,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                           <Text style={{ color: '#6B7482', fontSize: 12 }} numberOfLines={1}>
                             {p ? `Last ${cellText(p, ex?.kind)}` : 'New set'}
                           </Text>
-                          <Text style={{ color: offDay ? C.purple : C.blue, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
-                            {offDay ? 'Match' : 'Try'} {cellText(plan.targets[si], ex?.kind)}
+                          <Text style={{ color: offDay ? C.purple : plan.kind === 'light' ? '#F2C14E' : C.blue, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
+                            {offDay ? 'Match' : plan.kind === 'light' ? 'Light' : 'Try'} {cellText(plan.targets[si], ex?.kind)}
                           </Text>
                         </View>
                       ) : (
@@ -868,6 +971,37 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       <WorkloadSheet ask={askEi != null ? askFor(askEi) : null} onPick={(f) => askEi != null && pickFeel(askEi, f)} onClose={() => setAskEi(null)} />
 
       <ExercisePicker visible={picking} exclude={w.exercises.map((e) => e.exerciseId)} onClose={() => setPicking(false)} onPick={addExercises} />
+
+      <ExercisePicker
+        visible={replaceEi != null}
+        exclude={w.exercises.map((e) => e.exerciseId)}
+        replacing={replaceEi != null && w.exercises[replaceEi] ? { name: nameOf(w.exercises[replaceEi].exerciseId), muscle: exerciseOf(w.exercises[replaceEi].exerciseId)?.muscle ?? 'other' } : null}
+        onClose={() => setReplaceEi(null)}
+        onPick={(ids) => replaceEi != null && ids[0] && replaceExercise(replaceEi, ids[0])}
+      />
+
+      {undo ? (
+        <Animated.View key={undo.key} entering={listEnter} exiting={listExit} style={st.undo} pointerEvents="box-none">
+          <View style={st.undoBar}>
+            <Ionicons name="trash-outline" size={17} color={C.sub} />
+            <Text style={{ flex: 1, color: C.text, fontSize: 15, fontWeight: '600' }} numberOfLines={1}>
+              {undo.text}
+            </Text>
+            <Pressable
+              onPress={() => {
+                haptic.tap();
+                undo.restore();
+                setUndo(null);
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={`Undo: ${undo.text}`}
+            >
+              <Text style={{ color: C.blue, fontSize: 15, fontWeight: '800' }}>Undo</Text>
+            </Pressable>
+          </View>
+        </Animated.View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -898,5 +1032,7 @@ const st = StyleSheet.create({
   note: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: C.blueDeep, borderRadius: 12, padding: 10, marginTop: 8 },
   noteText: { flex: 1, color: C.blueSoft, fontSize: 13, lineHeight: 18 },
   feelRow: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#20262F', marginTop: 8 },
+  undo: { position: 'absolute', left: 16, right: 16, bottom: 96 },
+  undoBar: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#2A2F38', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
   pr: { color: '#0E1116', backgroundColor: '#E0AE45', fontSize: 9, fontWeight: '900', borderRadius: 4, paddingHorizontal: 3, alignSelf: 'flex-start', overflow: 'hidden', marginTop: 1 },
 });

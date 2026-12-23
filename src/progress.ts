@@ -678,3 +678,58 @@ export function weekSets(ws: Workout[], exercises: Pick<Exercise, 'id' | 'muscle
   else if (pull >= 6 && pull >= push * 1.5) nudges.push({ text: `Push is behind Pull this week (${push} vs ${pull} sets). A push day would even it out.`, tone: 'orange' });
   return { byMuscle, total, nudges };
 }
+
+// ---------------- This week, by group ----------------
+
+export type WeekGroup = { group: 'push' | 'pull' | 'legs' | 'core'; sets: number; muscles: { muscle: Muscle; sets: number }[] };
+
+const WEEK_GROUPS: WeekGroup['group'][] = ['push', 'pull', 'legs', 'core'];
+
+/**
+ * The "This week" card: workouts against the goal, sets, volume, sets per group with its muscles,
+ * and one combined nudge (or none).
+ */
+export function weekSummary(ws: Workout[], exercises: Pick<Exercise, 'id' | 'muscle'>[], settings: Pick<Settings, 'weeklyGoal' | 'goalHistory'>, now = Date.now()) {
+  const sets = weekSets(ws, exercises, now);
+  const ring = weekRing(ws, settings, now);
+  const start = weekStartMs(now);
+  let volume = 0;
+  for (const w of finished(ws)) if (w.startedAt >= start && w.startedAt <= now) for (const ex of w.exercises) for (const s of ex.sets) if (counts(s)) volume += setVolume(s);
+  const groups: WeekGroup[] = WEEK_GROUPS.map((g) => {
+    const muscles = (Object.keys(MUSCLES) as Muscle[]).filter((m) => MUSCLES[m].group === g).map((m) => ({ muscle: m, sets: sets.byMuscle[m] ?? 0 }));
+    return { group: g, sets: muscles.reduce((n, m) => n + m.sets, 0), muscles };
+  });
+  // One nudge: groups with nothing yet this week (once there's history), else the push / pull gap.
+  let nudge: string | null = null;
+  const hasHistory = finished(ws).length > 0;
+  const empty = groups.filter((g) => g.group !== 'core' && g.sets === 0).map((g) => GROUP_NAME[g.group]);
+  if (hasHistory && empty.length && empty.length < 3) {
+    const names = empty.length === 2 ? `${empty[0]} and ${empty[1]}` : empty[0];
+    nudge = `${names}: nothing yet this week. ${empty.includes('Pull') ? 'A pull day' : empty.includes('Legs') ? 'A leg day' : 'A push day'} would even it out.`;
+  } else {
+    const n = sets.nudges.find((x) => x.tone === 'orange');
+    if (n) nudge = n.text;
+  }
+  return { workouts: ring.done, goal: ring.goal, sets: sets.total, volume, groups, nudge, start };
+}
+
+const GROUP_NAME = { push: 'Push', pull: 'Pull', legs: 'Legs', core: 'Core' } as const;
+
+// ---------------- All time (History) ----------------
+
+/** Workouts, total lifted, the current weekly streak and when you started. */
+export function allTime(ws: Workout[], settings: Pick<Settings, 'weeklyGoal' | 'goalHistory'>, now = Date.now()) {
+  const done = finished(ws);
+  let lifted = 0;
+  for (const w of done) for (const ex of w.exercises) for (const s of ex.sets) if (counts(s)) lifted += setVolume(s);
+  const since = done.length ? Math.min(...done.map((w) => w.startedAt)) : null;
+  return { workouts: done.length, lifted, streak: weekStreak(ws, settings, now).current, since };
+}
+
+/** The medal closest to its next tier, by how far along it is: "Regular silver · 4 more workouts". */
+export function closestMedal(list: MedalProgress[]) {
+  const open = list.filter((m) => !m.maxed && m.nextTier);
+  if (!open.length) return null;
+  const m = open.reduce((a, b) => (b.pct > a.pct ? b : a));
+  return { name: m.name, tier: TIER_LABEL[m.nextTier as Tier], toGo: m.toGoText };
+}

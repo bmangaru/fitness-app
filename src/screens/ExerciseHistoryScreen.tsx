@@ -9,6 +9,7 @@ import { TopBar } from '../components/ui';
 import { exerciseHistory, historySummary } from '../history';
 import { fmt } from '../logic';
 import { setText } from '../plan';
+import { LIGHT_SESSIONS } from '../plateau';
 import { useData } from '../store';
 import { C } from '../theme';
 
@@ -27,6 +28,9 @@ export default function ExerciseHistoryScreen({ id, nav }: { id: string; nav: Na
   const cardio = ex?.muscle === 'cardio';
   const sessions = exerciseHistory(data.workouts, id, kind);
   const sum = historySummary(sessions, kind);
+  // A lighter week from the plateau coach: its sessions get a small amber "Light" tag.
+  const coach = ex?.coach;
+  const lightAt = new Set(coach?.choice === 'light' ? sessions.filter((x) => x.at >= coach.at).slice(-LIGHT_SESSIONS).map((x) => x.at) : []);
 
   // The chart: the top of each of the last 10 sessions, oldest on the left.
   const pts = sessions.slice(0, 10).reverse();
@@ -122,6 +126,7 @@ export default function ExerciseHistoryScreen({ id, nav }: { id: string; nav: Na
                     <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>{sessionText(s.sets, kind)}</Text>
                     {s.pr ? <Text style={st.pr}>PR</Text> : null}
                     {s.offDay ? <Text style={{ color: C.purple, fontSize: 12 }}>☾</Text> : null}
+                    {lightAt.has(s.at) ? <Text style={st.light}>Light</Text> : null}
                   </View>
                   {s.feel ? <Face id={s.feel} size={22} /> : <View style={{ width: 22 }} />}
                 </View>
@@ -152,5 +157,6 @@ const st = StyleSheet.create({
   label: { color: C.sub, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11 },
   divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
+  light: { color: '#F2C14E', backgroundColor: '#332B14', fontSize: 11, fontWeight: '800', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, overflow: 'hidden' },
   pr: { color: '#0E1116', backgroundColor: '#FFD34D', fontSize: 11, fontWeight: '800', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, overflow: 'hidden' },
 });

@@ -1,6 +1,7 @@
 // What to try today for each exercise: double progression, adjusted by how the last sessions felt.
 // Plain functions with no React Native imports, so they can be tested in Node.
 import { counts, fmt, previousFor, startingSets } from './logic';
+import { backFromLight, lightTargets, lightWeekFor, LIGHT_SESSIONS } from './plateau';
 import type { LiveInfo } from '../modules/lift-rest';
 import type { Data, Exercise, Feel, SetEntry, Settings, WeightKind, Workout } from './types';
 
@@ -96,7 +97,7 @@ export function comebackFor(sessions: Session[], settings: Pick<Settings, 'comeb
   return index == null ? null : { session: index, of: COMEBACK_SESSIONS };
 }
 
-export type PlanKind = 'first' | 'reps' | 'weight' | 'easy' | 'addSet' | 'hold' | 'dropSet' | 'comeback';
+export type PlanKind = 'first' | 'reps' | 'weight' | 'easy' | 'addSet' | 'hold' | 'dropSet' | 'comeback' | 'light';
 
 export type Plan = {
   kind: PlanKind;
@@ -110,6 +111,8 @@ export type Plan = {
   /** Off day: the targets are last time's numbers, and `normal` is what it would have been. */
   offDay: boolean;
   normal?: { weight: number; reps: number }[];
+  /** A lighter week chosen from the plateau coach: which session of it today is. */
+  light?: { session: number; of: number } | null;
 };
 
 /** Heavier, or the same weight for more reps in all. */
@@ -135,12 +138,15 @@ const hard = (s?: Session) => !!s && (s.feel === 'much' || s.feel === 'pushed');
  * top of the range; when every set reaches the top, one weight step up and back to the bottom.
  * How the last session felt adjusts that, and one bad day never lowers the plan.
  */
-export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind'> | undefined, sessions: Session[], opts: { offDay?: boolean; comebackSince?: number | null; now?: number } = {}): Plan | null {
+export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind'> | undefined, sessions: Session[], opts: { offDay?: boolean; comebackSince?: number | null; now?: number; lightSince?: number | null } = {}): Plan | null {
   const { repMin, repMax, step } = rangeOf(exercise);
   if (!sessions[0]) return null;
   // An off day that didn't beat the session before it is passed over, so it never lowers the plan.
+  // So is a lighter-week session (the first two after it was chosen): the plan picks up from before it.
+  const lightSince = opts.lightSince;
+  const light = new Set(lightSince == null ? [] : sessions.filter((x) => x.at >= lightSince).slice(-LIGHT_SESSIONS));
   let li = 0;
-  while (sessions[li].offDay && sessions[li + 1] && !beats(sessions[li], sessions[li + 1])) li++;
+  while ((sessions[li].offDay || light.has(sessions[li])) && sessions[li + 1] && !beats(sessions[li], sessions[li + 1])) li++;
   const last = sessions[li];
   const before = sessions[li + 1];
   const now = opts.now ?? Date.now();
@@ -273,8 +279,8 @@ export function retarget(sets: SetEntry[], from: { weight: number; reps: number 
 }
 
 /** "Next time" line for the workload sheet, from what you just did and the answer. */
-export function nextTimeText(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay = false) {
-  const plan = planFor(exercise, [{ at: Date.now(), sets: today.filter(counts), feel, offDay }, ...earlier], { now: Date.now() });
+export function nextTimeText(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind' | 'coach'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay = false) {
+  const plan = nextPlan(exercise, today, feel, earlier, offDay);
   if (!plan) return '';
   const w = Math.max(...plan.targets.map((t) => t.weight));
   const reps = plan.targets.map((t) => t.reps);
@@ -296,7 +302,35 @@ export function exerciseDone(sets: SetEntry[]) {
 export function planIn(data: Pick<Data, 'workouts' | 'exercises' | 'settings'>, exerciseId: string, offDay = false, beforeId?: string, now = Date.now()) {
   const ex = data.exercises.find((e) => e.id === exerciseId);
   if (!ex || ex.muscle === 'cardio') return null;
-  return planFor(ex, sessionsOf(data.workouts, exerciseId, beforeId), { offDay, comebackSince: data.settings.comebackSince ?? null, now });
+  return withLight(ex, sessionsOf(data.workouts, exerciseId, beforeId), { offDay, comebackSince: data.settings.comebackSince ?? null, now });
+}
+
+/**
+ * The plan, with the plateau coach's lighter week on top: during it, fewer sets and a bit less
+ * weight; right after it, the normal plan from before it, aiming past your old best.
+ */
+export function withLight(ex: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind' | 'coach'> | undefined, sessions: Session[], opts: { offDay?: boolean; comebackSince?: number | null; now?: number }) {
+  const coach = ex?.coach;
+  const plan = planFor(ex, sessions, { ...opts, lightSince: coach?.choice === 'light' ? coach.at : null });
+  if (!plan) return plan;
+  const lw = lightWeekFor(sessions, coach);
+  if (lw && !plan.offDay && plan.kind !== 'comeback') {
+    return {
+      ...plan,
+      kind: 'light' as const,
+      targets: lightTargets(ex, plan.targets),
+      note: `Lighter week · ${lw.session} of ${lw.of}. Fewer sets, a bit lighter. Stop with 2–3 reps left.`,
+      light: lw,
+    };
+  }
+  if (backFromLight(sessions, coach) && !plan.offDay) return { ...plan, note: `Back from your lighter week: aim past your old best. ${plan.note}` };
+  return plan;
+}
+
+/** Next time's plan, from what you did today and how it felt (lighter week included). */
+function nextPlan(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind' | 'coach'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay: boolean) {
+  const now = Date.now();
+  return withLight(exercise, [{ at: now, sets: today.filter(counts), feel, offDay }, ...earlier], { now });
 }
 
 /** The sets an exercise starts with: today's targets, or last time's numbers (cardio, no plan). */
@@ -305,9 +339,9 @@ export function firstSets(data: Pick<Data, 'workouts' | 'exercises' | 'settings'
 }
 
 /** "110 × 12", "110 × 12, 11, 11" or "115 × 8 · 4 sets": next time's targets in a few words. */
-export function shortNext(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay = false) {
+export function shortNext(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind' | 'coach'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay = false) {
   const done = today.filter(counts);
-  const plan = planFor(exercise, [{ at: Date.now(), sets: done, feel, offDay }, ...earlier], { now: Date.now() });
+  const plan = nextPlan(exercise, today, feel, earlier, offDay);
   if (!plan) return '';
   const w = Math.max(...plan.targets.map((t) => t.weight));
   const reps = plan.targets.map((t) => t.reps);

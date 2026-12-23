@@ -5,7 +5,7 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo start --ios",
-    "test": "node --experimental-strip-types --no-warnings --import ./tests/ts-resolve.mjs --test tests/logic.test.ts tests/progress.test.ts tests/plan.test.ts tests/backup.test.ts tests/kinds.test.ts"
+    "test": "node --experimental-strip-types --no-warnings --import ./tests/ts-resolve.mjs --test tests/logic.test.ts tests/progress.test.ts tests/plan.test.ts tests/backup.test.ts tests/kinds.test.ts tests/coach.test.ts"
   },
   "dependencies": {
     "@bacons/apple-targets": "5.0.0",

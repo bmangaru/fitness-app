@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { Card, Divider, PageHeader, SectionLabel, s as ui } from '../components/ui';
 import { byMonth, duration, fmt, monthLabel, workoutStats } from '../logic';
-import { dayKey, dayVolumes, dotSize, typicalDay } from '../progress';
+import { allMedalProgress, allTime, closestMedal, dayKey, dayVolumes, dotSize, TIER_BAR, tierCounts, TIERS, TIER_LABEL, typicalDay } from '../progress';
 import { useData } from '../store';
 import { C } from '../theme';
 
@@ -23,6 +23,8 @@ export default function HistoryScreen({ bottomInset, nav }: { bottomInset: numbe
         <PageHeader title="History" onSetup={() => nav.open({ name: 'setup' })} />
 
         <MonthCalendar nav={nav} />
+
+        <AllTime nav={nav} />
 
         <Pressable onPress={() => nav.open({ name: 'addPast' })} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', marginLeft: 4 }}>
           <Ionicons name="add-circle-outline" size={20} color={C.blue} />
@@ -80,6 +82,68 @@ export default function HistoryScreen({ bottomInset, nav }: { bottomInset: numbe
         ))}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** All time (workouts, lifted, streak) and your medals, with the next one closest to earning. */
+function AllTime({ nav }: { nav: Nav }) {
+  const { data } = useData();
+  const a = useMemo(() => allTime(data.workouts, data.settings), [data.workouts, data.settings]);
+  const medals = useMemo(() => allMedalProgress(data.workouts, data.settings), [data.workouts, data.settings]);
+  if (!a.workouts) return null;
+  const tiers = tierCounts(medals);
+  const next = closestMedal(medals);
+  const since = a.since ? new Date(a.since) : null;
+  return (
+    <>
+      <View style={{ gap: 8 }}>
+        <SectionLabel>All time</SectionLabel>
+        <Card style={{ padding: 14, gap: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Big value={String(a.workouts)} label="WORKOUTS" />
+            <Big value={`${fmt(a.lifted)} lb`} label="LIFTED" />
+            <Big value={`${a.streak} wk`} label="STREAK" color={a.streak ? C.orange : C.text} />
+          </View>
+          {since ? <Text style={{ color: '#6B7482', fontSize: 12 }}>Since {MONTHS[since.getMonth()]} {since.getDate()}, {since.getFullYear()}</Text> : null}
+        </Card>
+      </View>
+      <Pressable onPress={() => nav.open({ name: 'medals' })} accessibilityRole="button" accessibilityLabel="Medals. Open">
+        <Card style={{ padding: 14, gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="ribbon" size={20} color={C.purple} />
+            <Text style={{ flex: 1, color: C.text, fontSize: 16, fontWeight: '700' }}>Medals</Text>
+            <Ionicons name="chevron-forward" size={18} color={C.sub} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {TIERS.map((t) => (
+              <View key={t} style={{ flex: 1, alignItems: 'center', backgroundColor: '#20262F', borderRadius: 12, paddingVertical: 8 }}>
+                <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: TIER_BAR[t], marginBottom: 4 }} />
+                <Text style={{ color: tiers[t] ? C.text : '#6B7482', fontSize: 17, fontWeight: '800' }}>{tiers[t]}</Text>
+                <Text style={{ color: '#6B7482', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 }}>{TIER_LABEL[t].toUpperCase()}</Text>
+              </View>
+            ))}
+          </View>
+          {next ? (
+            <Text style={{ color: C.sub, fontSize: 13 }}>
+              Next: <Text style={{ color: C.text, fontWeight: '700' }}>{next.name} {next.tier.toLowerCase()}</Text> · {next.toGo}
+            </Text>
+          ) : null}
+        </Card>
+      </Pressable>
+    </>
+  );
+}
+
+function Big({ value, label, color = C.text }: { value: string; label: string; color?: string }) {
+  return (
+    <View style={{ flex: 1, backgroundColor: '#20262F', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+      <Text style={{ color: '#6B7482', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>{label}</Text>
+      <Text style={{ color, fontSize: 18, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+    </View>
   );
 }
 

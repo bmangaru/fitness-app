@@ -1,39 +1,52 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { tap } from '../haptics';
-import { defaultTrack, EQUIPMENT, exerciseSub, MUSCLE_ORDER, MUSCLES } from '../library';
+import { CARDIO_MACHINES, defaultTrack, EQUIPMENT, EQUIPMENT_ORDER, exerciseSub, MUSCLE_ORDER, MUSCLES } from '../library';
 import { newId } from '../logic';
 import { useData } from '../store';
-import { C, GROUPS } from '../theme';
-import type { Exercise, Muscle } from '../types';
+import { C } from '../theme';
+import type { Equipment, Exercise, Muscle } from '../types';
+import Dropdown from './Dropdown';
 import ExerciseForm, { FormValue } from './ExerciseForm';
 import MuscleBadge from './MuscleIcon';
 import { Button, Card, Divider, SectionLabel, s as ui } from './ui';
 
 type Filter = 'all' | Muscle;
+type EquipFilter = 'all' | Equipment;
 
 /**
  * Pick one or more exercises. "Your exercises" (ones you've done or put in a routine) come first,
- * then everything by muscle. Filter by muscle, search by name or equipment, or create a new one.
+ * then everything by muscle. Filter by muscle and equipment, search by name, or create a new one.
+ * With `replacing`, you pick just one to swap in, and the same muscle shows first.
  */
 export default function ExercisePicker({
   visible,
   exclude = [],
   onClose,
   onPick,
+  replacing,
 }: {
   visible: boolean;
   exclude?: string[];
   onClose: () => void;
   onPick: (ids: string[]) => void;
+  replacing?: { name: string; muscle: Muscle } | null;
 }) {
   const { data, update } = useData();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [equip, setEquip] = useState<EquipFilter>('all');
   const [picked, setPicked] = useState<string[]>([]);
   const [draft, setDraft] = useState<FormValue | null>(null);
+  const single = !!replacing;
+
+  // Replacing: start on the same muscle, so the closest swaps are first.
+  const replacingMuscle = replacing?.muscle;
+  useEffect(() => {
+    if (visible && replacingMuscle) setFilter(replacingMuscle);
+  }, [visible, replacingMuscle]);
 
   const q = query.trim().toLowerCase();
   const yours = useMemo(() => {
@@ -46,6 +59,7 @@ export default function ExercisePicker({
   const matches = (e: Exercise) =>
     !exclude.includes(e.id) &&
     (filter === 'all' || e.muscle === filter) &&
+    (equip === 'all' || e.equipment === equip) &&
     (!q || e.name.toLowerCase().includes(q) || EQUIPMENT[e.equipment]?.toLowerCase().includes(q) || MUSCLES[e.muscle]?.label.toLowerCase().includes(q));
   const list = data.exercises.filter(matches).sort((a, b) => a.name.localeCompare(b.name));
   const mine = list.filter((e) => yours.has(e.id));
@@ -56,6 +70,7 @@ export default function ExercisePicker({
     setPicked([]);
     setDraft(null);
     setFilter('all');
+    setEquip('all');
   };
   const close = () => {
     reset();
@@ -67,8 +82,14 @@ export default function ExercisePicker({
   };
   const toggle = (id: string) => {
     tap();
+    if (single) return setPicked((p) => (p[0] === id ? [] : [id]));
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   };
+  // Equipment that's in the list for this muscle (cardio machines only with Cardio).
+  const equipKeys = useMemo(() => {
+    const present = new Set(data.exercises.filter((e) => filter === 'all' || e.muscle === filter).map((e) => e.equipment));
+    return [...EQUIPMENT_ORDER, ...CARDIO_MACHINES].filter((k) => present.has(k));
+  }, [data.exercises, filter]);
 
   const startCreate = () => setDraft(filter === 'cardio' ? { name: query.trim(), muscle: 'cardio', equipment: 'treadmill', track: defaultTrack('treadmill') } : { name: query.trim(), muscle: filter === 'all' ? 'chest' : filter, equipment: 'machine' });
   const create = () => {
@@ -78,7 +99,7 @@ export default function ExercisePicker({
     if (data.exercises.some((e) => e.name.toLowerCase() === name.toLowerCase())) return Alert.alert('Already in your list', `You already have "${name}".`);
     const e: Exercise = { id: newId(), name, muscle: draft.muscle, equipment: draft.equipment, cue: '', restSec: draft.muscle === 'cardio' ? 0 : null, ...(draft.muscle === 'cardio' ? { track: draft.track ?? defaultTrack(draft.equipment) } : {}) };
     update((d) => ({ ...d, exercises: [...d.exercises, e] }));
-    done([...picked, e.id]);
+    done(single ? [e.id] : [...picked, e.id]);
   };
 
   const row = (e: Exercise, i: number) => {
@@ -105,7 +126,7 @@ export default function ExercisePicker({
           <Pressable onPress={draft ? () => setDraft(null) : close} hitSlop={8}>
             <Text style={{ color: C.blue, fontSize: 16 }}>{draft ? 'Back' : 'Cancel'}</Text>
           </Pressable>
-          <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }}>{draft ? 'New exercise' : 'Add exercises'}</Text>
+          <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }}>{draft ? 'New exercise' : single ? 'Replace exercise' : 'Add exercises'}</Text>
           <View style={{ width: 52 }} />
         </View>
 
@@ -139,43 +160,36 @@ export default function ExercisePicker({
                 ) : null}
               </View>
             </View>
-            {/* Every muscle at once: a 4 × 3 grid of icons in their group's colour. Tap again for all. */}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, paddingBottom: 12 }}>
-              {MUSCLE_ORDER.map((m) => {
-                const on = filter === m;
-                const g = GROUPS[MUSCLES[m].group];
-                return (
-                  <Pressable
-                    key={m}
-                    onPress={() => {
-                      tap();
-                      setFilter(on ? 'all' : m);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    accessibilityLabel={on ? `${MUSCLES[m].label}, selected. Tap to show all` : MUSCLES[m].label}
-                    style={{
-                      width: '23.6%',
-                      height: 64,
-                      borderRadius: 14,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 3,
-                      borderWidth: 2,
-                      borderColor: on ? g.color : 'transparent',
-                      backgroundColor: on ? g.deep : C.card,
-                    }}
-                  >
-                    <MuscleBadge muscle={m} size={30} />
-                    <Text style={{ color: on ? C.text : C.sub, fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>
-                      {MUSCLES[m].label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            {/* Two dropdowns side by side: muscle and equipment. */}
+            <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingBottom: 12 }}>
+              <Dropdown
+                label="Muscle"
+                value={filter === 'all' ? 'All muscles' : MUSCLES[filter].label}
+                selected={filter}
+                onSelect={(k) => {
+                  setFilter(k as Filter);
+                  setEquip('all');
+                }}
+                options={[{ key: 'all', label: 'All muscles' }, ...MUSCLE_ORDER.map((m) => ({ key: m, label: MUSCLES[m].label, icon: <MuscleBadge muscle={m} size={26} /> }))]}
+              />
+              <Dropdown
+                label="Equipment"
+                value={equip === 'all' ? 'All' : EQUIPMENT[equip]}
+                selected={equip}
+                onSelect={(k) => setEquip(k as EquipFilter)}
+                options={[{ key: 'all', label: 'All' }, ...equipKeys.map((k) => ({ key: k, label: EQUIPMENT[k] }))]}
+              />
             </View>
 
             <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24, gap: 16 }} keyboardShouldPersistTaps="handled">
+              {replacing ? (
+                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: C.blueDeep, borderRadius: 14, padding: 12 }}>
+                  <Ionicons name="swap-horizontal" size={20} color={C.blue} />
+                  <Text style={{ flex: 1, color: C.blueSoft, fontSize: 13, lineHeight: 18 }}>
+                    <Text style={{ fontWeight: '800' }}>Replacing {replacing.name}.</Text> Its place in the workout stays. Sets you haven’t done move over; done sets stay with {replacing.name}.
+                  </Text>
+                </View>
+              ) : null}
               {q && !exact ? (
                 <Card>
                   <Pressable onPress={startCreate} style={ui.row}>
@@ -218,7 +232,11 @@ export default function ExercisePicker({
             </ScrollView>
 
             <View style={{ paddingHorizontal: 20, paddingTop: 8 }}>
-              <Button label={picked.length ? `Add ${picked.length} exercise${picked.length > 1 ? 's' : ''}` : 'Add exercises'} disabled={!picked.length} onPress={() => done(picked)} />
+              <Button
+                label={single ? (picked.length ? `Replace with ${data.exercises.find((e) => e.id === picked[0])?.name ?? 'it'}` : 'Pick one to swap in') : picked.length ? `Add ${picked.length} exercise${picked.length > 1 ? 's' : ''}` : 'Add exercises'}
+                disabled={!picked.length}
+                onPress={() => done(picked)}
+              />
             </View>
           </>
         )}
