@@ -20,7 +20,9 @@ const GOLD = '#E0AE45';
 export function prText(pr: PR) {
   if (pr.kind === 'distance' && pr.set) return `${fmt(pr.value)} mi in ${clock(pr.set.seconds ?? 0)} · longest yet`;
   if (pr.kind === 'pace' && pr.set) return `${paceText(pr.value)} over ${fmt(pr.set.miles ?? 0)} mi · fastest yet`;
+  if (pr.kind === 'weight' && pr.set && pr.set.weight < 0) return `${fmt(-pr.set.weight)} lb help × ${pr.set.reps} · least help yet`;
   if (pr.kind === 'weight' && pr.set) return `${fmt(pr.set.weight)} lb × ${pr.set.reps} · heaviest yet`;
+  if (pr.kind === 'reps' && pr.set) return `${pr.set.reps} reps · most yet`;
   if (pr.kind === '1rm' && pr.set) return `${fmt(pr.set.weight)} lb × ${pr.set.reps} · best est. 1RM, ${fmt(pr.value)} lb`;
   return `${fmt(pr.value)} lb in total · most volume yet`;
 }

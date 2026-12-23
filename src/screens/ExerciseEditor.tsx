@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import ExerciseForm from '../components/ExerciseForm';
@@ -8,7 +8,13 @@ import { Button, Chip, Field, SectionLabel, TopBar, s as ui } from '../component
 import { clock, newId } from '../logic';
 import { useData } from '../store';
 import { C } from '../theme';
-import type { Exercise } from '../types';
+import type { Exercise, WeightKind } from '../types';
+
+const KINDS: { id: WeightKind; label: string; hint: string }[] = [
+  { id: 'weights', label: 'Weights', hint: 'Pounds and reps. Lift adds a rep each time, then weight.' },
+  { id: 'bodyweight', label: 'Bodyweight', hint: 'Reps only. Lift adds a rep each time, then a set (up to 5) once every set reaches the top of the range.' },
+  { id: 'assisted', label: 'Assisted', hint: 'You log how much the machine helps. Lift takes help off as you get stronger, and less help counts as a record.' },
+];
 
 const REST: (number | null)[] = [null, 45, 60, 90, 120, 150, 180, 240, 0];
 
@@ -73,6 +79,33 @@ export default function ExerciseEditor({ id, nav }: { id: string | null; nav: Na
             ))}
           </View>
         </View>}
+
+        {draft.muscle === 'cardio' ? null : (
+          <View style={{ gap: 8 }}>
+            <SectionLabel>Weight type</SectionLabel>
+            <View style={{ flexDirection: 'row', gap: 4, backgroundColor: C.card, borderRadius: 12, padding: 4 }} accessibilityRole="radiogroup">
+              {KINDS.map((k) => {
+                const on = (draft.kind ?? 'weights') === k.id;
+                return (
+                  <Pressable
+                    key={k.id}
+                    onPress={() => {
+                      if (used && (existing?.kind ?? 'weights') !== k.id && k.id === 'assisted')
+                        Alert.alert('Heads up', `${draft.name || 'This exercise'} already has sets logged as weights. Assisted saves the help as the weight, so those older sets won't line up.`);
+                      setDraft({ ...draft, kind: k.id === 'weights' ? undefined : k.id });
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    style={{ flex: 1, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.text : 'transparent' }}
+                  >
+                    <Text style={{ color: on ? C.bg : C.sub, fontSize: 14, fontWeight: '700' }}>{k.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={[ui.rowSub, { marginHorizontal: 4 }]}>{KINDS.find((k) => k.id === (draft.kind ?? 'weights'))!.hint}</Text>
+          </View>
+        )}
 
         {draft.muscle === 'cardio' ? null : (
           <View style={{ gap: 8 }}>

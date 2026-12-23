@@ -222,41 +222,53 @@ enum PushClient {
   private static let store = UserDefaults(suiteName: "group.com.brianmangaru.music") ?? .standard
 
   /// Ask the server to send this card at `at`. Dates in it go out Apple-style, as ActivityKit reads them.
-  static func schedule<State: Encodable>(state: State, at: Date) async {
+  /// Ask the server to send this card at `at`. Dates in it go out Apple-style, as ActivityKit reads them.
+  /// The push carries an alert (wakes the screen, Lift's ding-ding), so once the server has it, the
+  /// phone's own "Rest over" alert is taken back: one alert, not two.
+  @available(iOS 16.1, *)
+  static func schedule(state: RestActivityAttributes.ContentState, at: Date) async {
     guard let stateData = try? JSONEncoder().encode(state), let stateObject = try? JSONSerialization.jsonObject(with: stateData) else { return }
     let token = store.string(forKey: "lift.push.token") ?? ""
     guard !token.isEmpty else { return }
     let ms = at.timeIntervalSince1970 * 1000
-    await post("/schedule", [
+    let body = state.target.isEmpty ? state.overSub : "Try \(state.target) · \(state.overSub)"
+    let alert: [String: String] = ["title": state.overTitle.isEmpty ? "Rest over" : state.overTitle, "body": body, "sound": "rest-bell.wav"]
+    let ok = await post("/schedule", [
       "token": token,
-      "updates": [["at": ms, "state": stateObject, "staleDate": ms]],
+      "updates": [["at": ms, "state": stateObject, "staleDate": ms, "alert": alert]],
     ])
+    if ok { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [restNotificationId]) }
   }
 
   static func cancel() async {
-    await post("/cancel", [:])
+    _ = await post("/cancel", [:])
   }
 
-  private static func post(_ path: String, _ extra: [String: Any]) async {
+  /// True when the server answered 200.
+  @discardableResult
+  private static func post(_ path: String, _ extra: [String: Any]) async -> Bool {
     let base = store.string(forKey: "lift.push.url") ?? ""
     let key = store.string(forKey: "lift.push.key") ?? ""
     let device = store.string(forKey: "lift.push.device") ?? ""
-    guard !base.isEmpty, !key.isEmpty, !device.isEmpty, let url = URL(string: base + path) else { return }
+    guard !base.isEmpty, !key.isEmpty, !device.isEmpty, let url = URL(string: base + path) else { return false }
     var body: [String: Any] = ["app": "lift", "device": device]
     for (k, v) in extra { body[k] = v }
-    guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+    guard let data = try? JSONSerialization.data(withJSONObject: body) else { return false }
     var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue(key, forHTTPHeaderField: "X-Suite-Key")
     request.httpBody = data
     let result: String
+    var ok = false
     if let reply = try? await URLSession.shared.data(for: request), let http = reply.1 as? HTTPURLResponse {
-      result = http.statusCode == 200 ? "Server got it" : "Server said \(http.statusCode)"
+      ok = http.statusCode == 200
+      result = ok ? "Server got it" : "Server said \(http.statusCode)"
     } else {
       result = "Couldn't reach the server"
     }
     store.set(result, forKey: "lift.push.sent")
     store.set(Date().timeIntervalSince1970 * 1000, forKey: "lift.push.sentAt")
+    return ok
   }
 }

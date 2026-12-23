@@ -59,7 +59,7 @@ export default function UpdateGate({ children }: { children: React.ReactNode }) 
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', gap: 20 }}>
-      <Image source={require('../assets/icon.png')} style={{ width: 96, height: 96, borderRadius: 22 }} />
+      <Image source={require('../assets/icon-dark.png')} style={{ width: 96, height: 96, borderRadius: 22 }} />
       {phase === 'updating' ? (
         <>
           <ActivityIndicator color={C.blue} />

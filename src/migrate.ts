@@ -14,6 +14,9 @@ export const DEFAULT_SETTINGS: Settings = {
   lastBackupAt: null,
   pushKey: '',
   pushDevice: '',
+  icloudBackup: true,
+  lastIcloudAt: null,
+  icloudOffered: false,
 };
 
 const ROUTINES = [

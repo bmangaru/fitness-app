@@ -1,7 +1,8 @@
 // The suite's push server. Each app asks it to update a Live Activity at an exact time; at that
 // moment it sends an ActivityKit push through Apple's push service (APNs), then forgets it.
 //
-//   POST /schedule  { app, device, token, updates: [{ at, state, staleDate?, end? }] }
+//   POST /schedule  { app, device, token, updates: [{ at, state, staleDate?, end?, alert? }] }
+//                   alert: { title, body, sound? } wakes the screen and pops the card up large.
 //   POST /cancel    { app, device }
 //   POST /status    { app, device }     → the last push's result
 //   POST /selftest  { app }             → sends to a fake phone to check the Apple key works
@@ -65,7 +66,7 @@ export default {
       const updates = Array.isArray(body.updates) ? body.updates.slice(0, MAX_UPDATES) : [];
       const clean = updates
         .filter((u) => Number.isFinite(u?.at) && u.state && typeof u.state === 'object')
-        .map((u) => ({ at: u.at, state: u.state, staleDate: Number.isFinite(u.staleDate) ? u.staleDate : null, end: !!u.end }));
+        .map((u) => ({ at: u.at, state: u.state, staleDate: Number.isFinite(u.staleDate) ? u.staleDate : null, end: !!u.end, alert: cleanAlert(u.alert) }));
       if (!clean.length) return json({ error: 'No updates' }, 400);
       await stub.plan({ topic: app.topic, token, updates: clean });
       return json({ ok: true, scheduled: clean.length });
@@ -106,6 +107,8 @@ export class PushPlan extends DurableObject {
       const aps = { timestamp: Math.floor(Date.now() / 1000), event: u.end ? 'end' : 'update', 'content-state': u.state };
       if (u.staleDate) aps['stale-date'] = Math.floor(u.staleDate / 1000);
       if (u.end) aps['dismissal-date'] = Math.floor(Date.now() / 1000) + 60;
+      // A Live Activity alert: lights up the screen, shows the card large, plays the sound.
+      if (u.alert) aps.alert = u.alert;
       const r = await sendPush(this.env, p.topic, p.token, { aps });
       await this.ctx.storage.put('last', { result: r.status === 200 ? 'Sent' : `${r.status} ${r.reason ?? ''}`.trim(), at: Date.now() });
     }
@@ -117,6 +120,17 @@ export class PushPlan extends DurableObject {
       await this.ctx.storage.delete('plan');
     }
   }
+}
+
+/** Only short text fields, so a bad request can't send anything odd. */
+function cleanAlert(a) {
+  if (!a || typeof a !== 'object') return null;
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const out = { title: str(a.title, 80), body: str(a.body, 160) };
+  if (!out.title && !out.body) return null;
+  const sound = str(a.sound, 64);
+  if (/^[\w .-]+\.(wav|caf|aiff)$/i.test(sound)) out.sound = sound;
+  return out;
 }
 
 // ---------------- Apple ----------------

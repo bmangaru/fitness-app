@@ -1,11 +1,13 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import OverlayFrame from './src/components/Overlay';
 import TabBar, { Tab, useTabBarHeight } from './src/components/TabBar';
 import ActiveWorkoutScreen from './src/screens/ActiveWorkoutScreen';
+import ExerciseHistoryScreen from './src/screens/ExerciseHistoryScreen';
+import SetupNotesScreen from './src/screens/SetupNotesScreen';
 import ExerciseEditor from './src/screens/ExerciseEditor';
 import ExercisesScreen from './src/screens/ExercisesScreen';
 import RoutinesScreen from './src/screens/RoutinesScreen';
@@ -23,6 +25,7 @@ import WorkoutScreen from './src/screens/WorkoutScreen';
 import * as haptic from './src/haptics';
 import { allMedalProgress, diffMedals } from './src/progress';
 import { configurePush } from './modules/lift-rest';
+import { loadFromIcloud, saveToIcloud } from './src/icloudBackup';
 import { newDeviceId, PUSH_URL } from './src/push';
 import { scheduleAlerts } from './src/reminders';
 import { DataProvider, useData } from './src/store';
@@ -37,6 +40,8 @@ export type Page =
   | { name: 'workout'; id: string }
   | { name: 'setup' }
   | { name: 'exercise'; id: string | null }
+  | { name: 'exerciseHistory'; id: string }
+  | { name: 'setupNotes'; id: string }
   | { name: 'routine'; id: string | null }
   | { name: 'music' }
   | { name: 'medals' }
@@ -121,6 +126,56 @@ function Router() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, data.workouts]);
 
+  // iCloud backup: a few seconds after your workouts change (a workout saved, edited or deleted),
+  // and when Lift goes to the background with unsaved changes. Never during a workout.
+  const latest = useRef(data);
+  latest.current = data;
+  const dirty = useRef(false);
+  const firstWorkouts = useRef(true);
+  const backupNow = useCallback(async () => {
+    const d = latest.current;
+    if (!d.settings.icloudBackup || d.active) return;
+    dirty.current = false;
+    const r = await saveToIcloud(d);
+    if (r === 'Saved') update((x) => ({ ...x, settings: { ...x.settings, lastIcloudAt: Date.now() } }));
+  }, [update]);
+  useEffect(() => {
+    if (!ready) return;
+    if (firstWorkouts.current) {
+      firstWorkouts.current = false;
+      return;
+    }
+    dirty.current = true;
+    const t = setTimeout(backupNow, 4000);
+    return () => clearTimeout(t);
+  }, [ready, data.workouts, data.exercises, data.routines, backupNow]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'background' && dirty.current) backupNow();
+    });
+    return () => sub.remove();
+  }, [backupNow]);
+
+  // A new (empty) iPhone with a backup in iCloud: offer it once.
+  useEffect(() => {
+    if (!ready || data.settings.icloudOffered || data.workouts.length || !data.settings.icloudBackup) return;
+    let gone = false;
+    (async () => {
+      const r = await loadFromIcloud(latest.current);
+      if (gone) return;
+      update((d) => ({ ...d, settings: { ...d.settings, icloudOffered: true } }));
+      if (!r || !r.workouts) return;
+      Alert.alert('Restore from iCloud?', `Lift found a backup in your iCloud Drive with ${r.workouts} workout${r.workouts === 1 ? '' : 's'}.`, [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Restore', onPress: () => update(() => ({ ...r.data, settings: { ...r.data.settings, icloudOffered: true } })) },
+      ]);
+    })();
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
   if (!ready) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
   return (
@@ -158,6 +213,10 @@ function renderPage(page: Page, nav: Nav) {
       return <SetupScreen nav={nav} />;
     case 'exercise':
       return <ExerciseEditor key={page.id ?? 'new'} id={page.id} nav={nav} />;
+    case 'exerciseHistory':
+      return <ExerciseHistoryScreen key={page.id} id={page.id} nav={nav} />;
+    case 'setupNotes':
+      return <SetupNotesScreen key={page.id} id={page.id} nav={nav} />;
     case 'routine':
       return <RoutineEditor key={page.id ?? 'new'} id={page.id} nav={nav} />;
     case 'music':

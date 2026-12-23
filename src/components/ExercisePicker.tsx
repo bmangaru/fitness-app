@@ -6,11 +6,11 @@ import { tap } from '../haptics';
 import { defaultTrack, EQUIPMENT, exerciseSub, MUSCLE_ORDER, MUSCLES } from '../library';
 import { newId } from '../logic';
 import { useData } from '../store';
-import { C } from '../theme';
+import { C, GROUPS } from '../theme';
 import type { Exercise, Muscle } from '../types';
 import ExerciseForm, { FormValue } from './ExerciseForm';
 import MuscleBadge from './MuscleIcon';
-import { Button, Card, Chip, Divider, SectionLabel, s as ui } from './ui';
+import { Button, Card, Divider, SectionLabel, s as ui } from './ui';
 
 type Filter = 'all' | Muscle;
 
@@ -139,13 +139,40 @@ export default function ExercisePicker({
                 ) : null}
               </View>
             </View>
-            <View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 20, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
-                <Chip label="All" selected={filter === 'all'} onPress={() => setFilter('all')} />
-                {MUSCLE_ORDER.filter((m) => m !== 'other' || data.exercises.some((e) => e.muscle === 'other')).map((m) => (
-                  <Chip key={m} label={MUSCLES[m].label} selected={filter === m} onPress={() => setFilter(m)} />
-                ))}
-              </ScrollView>
+            {/* Every muscle at once: a 4 × 3 grid of icons in their group's colour. Tap again for all. */}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, paddingBottom: 12 }}>
+              {MUSCLE_ORDER.map((m) => {
+                const on = filter === m;
+                const g = GROUPS[MUSCLES[m].group];
+                return (
+                  <Pressable
+                    key={m}
+                    onPress={() => {
+                      tap();
+                      setFilter(on ? 'all' : m);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={on ? `${MUSCLES[m].label}, selected. Tap to show all` : MUSCLES[m].label}
+                    style={{
+                      width: '23.6%',
+                      height: 64,
+                      borderRadius: 14,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 3,
+                      borderWidth: 2,
+                      borderColor: on ? g.color : 'transparent',
+                      backgroundColor: on ? g.deep : C.card,
+                    }}
+                  >
+                    <MuscleBadge muscle={m} size={30} />
+                    <Text style={{ color: on ? C.text : C.sub, fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>
+                      {MUSCLES[m].label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
 
             <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24, gap: 16 }} keyboardShouldPersistTaps="handled">

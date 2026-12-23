@@ -8,7 +8,8 @@ import React, { useEffect, useState } from 'react';
 import { ActionSheetIOS, Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
-import { liveRestStatus, LiveStatus, pushStatus } from '../../modules/lift-rest';
+import { icloud, liveRestStatus, LiveStatus, pushStatus } from '../../modules/lift-rest';
+import { loadFromIcloud } from '../icloudBackup';
 import { lastPush, looksLikeKey } from '../push';
 import { beginRest } from '../rest';
 import { Group, Row } from '../components/SettingsList';
@@ -139,6 +140,22 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
       haptic.warn();
       Alert.alert('Couldn’t save the backup', e?.message ?? 'Try again.');
     }
+  };
+
+  const restoreIcloud = async () => {
+    haptic.tap();
+    if (data.active) return Alert.alert('Finish your workout first', 'A workout is in progress. Finish or cancel it, then restore.');
+    if (!icloud.available()) return Alert.alert('iCloud Drive is off', 'Turn on iCloud Drive in Settings › your name › iCloud, then try again.');
+    const r = await loadFromIcloud(data);
+    if (!r) return Alert.alert('No iCloud backup yet', 'Lift saves one after your next workout.');
+    Alert.alert(
+      'Replace everything with the iCloud backup?',
+      `Saved ${r.savedAt ? dayLabel(r.savedAt) : 'earlier'} · ${r.workouts} workout${r.workouts === 1 ? '' : 's'}.\n\nWhat’s in Lift now will be replaced. Your Google Sheet connection stays as it is.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Replace', style: 'destructive', onPress: () => (haptic.success(), update(() => r.data), nav.home()) },
+      ],
+    );
   };
 
   const restoreBackup = async () => {
@@ -275,9 +292,18 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
           <Row icon="play-outline" color={C.blue} bg={C.blueDeep} title={testing ? 'Starting…' : 'Test Lock Screen card'} onPress={testing ? undefined : testCard} />
         </Group>
 
-        <Group label="BACKUP" note="Save a backup to iCloud Drive with “Save to Files”. Restoring replaces what’s in Lift; your Google Sheet link isn’t in the file.">
-          <Row icon="cloud-upload-outline" color={C.blue} bg={C.blueDeep} title="Save a backup" value={s.lastBackupAt ? ago(s.lastBackupAt) : 'Never'} onPress={saveBackup} />
-          <Row icon="cloud-download-outline" color={C.blue} bg={C.blueDeep} title="Restore from a backup" onPress={restoreBackup} />
+        <Group label="BACKUP" note="With iCloud backup on, Lift saves to iCloud Drive › Lift after each workout, and offers it on a new iPhone. “Save a backup” makes a file you can keep anywhere. Your Google Sheet link and push key are never in a backup.">
+          <Row
+            icon="cloud-done-outline"
+            color={C.blue}
+            bg={C.blueDeep}
+            title="iCloud backup"
+            sub={!s.icloudBackup ? 'Off' : !icloud.available() ? 'iCloud Drive is off on this iPhone' : s.lastIcloudAt ? `Saved ${ago(s.lastIcloudAt).toLowerCase()}, ${new Date(s.lastIcloudAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Saves after your next workout'}
+            right={<Switch value={s.icloudBackup} onValueChange={(on) => update((d) => ({ ...d, settings: { ...d.settings, icloudBackup: on } }))} accessibilityLabel="iCloud backup" />}
+          />
+          <Row icon="refresh-outline" color={C.blue} bg={C.blueDeep} title="Restore from iCloud" onPress={restoreIcloud} />
+          <Row icon="cloud-upload-outline" color={C.blue} bg={C.blueDeep} title="Save a backup file" value={s.lastBackupAt ? ago(s.lastBackupAt) : 'Never'} onPress={saveBackup} />
+          <Row icon="cloud-download-outline" color={C.blue} bg={C.blueDeep} title="Restore from a file" onPress={restoreBackup} />
         </Group>
 
         <Text style={{ color: '#6B7482', fontSize: 12, textAlign: 'center', lineHeight: 18 }}>

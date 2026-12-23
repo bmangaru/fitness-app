@@ -4,10 +4,12 @@ import type { Data, SetEntry, Workout, WorkoutExercise } from './types';
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Weight × reps, as in your sheets' "Set Vol". */
-export const setVolume = (s: Pick<SetEntry, 'weight' | 'reps'>) => s.weight * s.reps;
+/** Weight × reps. Bodyweight (0) and assisted (negative: the machine's help) add nothing. */
+export const setVolume = (s: Pick<SetEntry, 'weight' | 'reps'>) => Math.max(0, s.weight) * s.reps;
 
 /** Estimated one-rep max, your sheets' formula: ROUND(weight × (1 + reps/30), 1). */
-export const est1RM = (s: Pick<SetEntry, 'weight' | 'reps'>) => (s.reps > 0 ? round1(s.weight * (1 + s.reps / 30)) : 0);
+/** Estimated one-rep max. For assisted sets (negative weight) it's just the weight: less help is better. */
+export const est1RM = (s: Pick<SetEntry, 'weight' | 'reps'>) => (s.reps <= 0 ? 0 : s.weight < 0 ? s.weight : round1(s.weight * (1 + s.reps / 30)));
 
 /** Filled in: reps for a lift, time for cardio. */
 export const filled = (s: SetEntry) => s.reps > 0 || (s.seconds ?? 0) > 0;

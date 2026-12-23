@@ -34,6 +34,9 @@ type NativeModule = {
   read(): { endsAt: number; totalSec: number; feel?: string; feelFor?: string };
   isEnabled(): boolean;
   headphones(): boolean;
+  icloudAvailable(): boolean;
+  icloudWrite(name: string, text: string): Promise<string>;
+  icloudRead(name: string): Promise<string | null>;
   configurePush(url: string, key: string, device: string): void;
   pushStatus(): { sent: string; at: number; hasToken: boolean };
   ding(): Promise<void>;
@@ -108,3 +111,31 @@ export function pushStatus(): { sent: string; at: number; hasToken: boolean } | 
     return null;
   }
 }
+
+// ---------------- iCloud backup ----------------
+
+export const icloud = {
+  available(): boolean {
+    try {
+      return !!Native?.icloudAvailable?.();
+    } catch {
+      return false;
+    }
+  },
+  async write(name: string, text: string): Promise<string> {
+    if (!Native?.icloudWrite) return 'Not in this build';
+    try {
+      return await Native.icloudWrite(name, text);
+    } catch (e: any) {
+      return `Couldn't save: ${e?.message ?? e}`;
+    }
+  },
+  async read(name: string): Promise<string | null> {
+    if (!Native?.icloudRead) return null;
+    try {
+      return await Native.icloudRead(name);
+    } catch {
+      return null;
+    }
+  },
+};

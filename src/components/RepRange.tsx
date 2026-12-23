@@ -8,7 +8,7 @@ import { PRESETS, PresetId, presetOf, rangeOf, REP_LIMITS, STEPS } from '../plan
 import { C } from '../theme';
 import type { Exercise } from '../types';
 
-type Value = Pick<Exercise, 'repMin' | 'repMax' | 'step'>;
+type Value = Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind'>;
 
 const LOOK: Record<PresetId, { color: string; bg: string; sub?: string }> = {
   heavy: { color: '#FF9F6B', bg: '#3A2217' },
@@ -146,11 +146,16 @@ export default function RepRange({ value, onChange }: { value: Value; onChange: 
         <Stepper label="To" value={r.repMax} min={r.repMin} max={REP_LIMITS.max} onStep={(d) => set({ repMax: r.repMax + d })} />
       </View>
       <Text style={{ color: C.sub, fontSize: 13, lineHeight: 18, marginHorizontal: 4 }}>
-        Lift adds a rep each time until every set reaches {r.repMax}, then adds {fmt(r.step)} lb and starts back at {r.repMin}.
+        {value.kind === 'bodyweight'
+          ? `Lift adds a rep each time until every set reaches ${r.repMax}, then adds a set.`
+          : value.kind === 'assisted'
+            ? `Lift adds a rep each time until every set reaches ${r.repMax}, then takes ${fmt(r.step)} lb of help off and starts back at ${r.repMin}.`
+            : `Lift adds a rep each time until every set reaches ${r.repMax}, then adds ${fmt(r.step)} lb and starts back at ${r.repMin}.`}
       </Text>
 
+      {value.kind === 'bodyweight' ? null : (
       <View style={{ gap: 8 }}>
-        <Text style={st.label}>WEIGHT STEP</Text>
+        <Text style={st.label}>{value.kind === 'assisted' ? 'HELP STEP' : 'WEIGHT STEP'}</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {STEPS.map((n, i) => {
             const on = r.step === n;
@@ -169,8 +174,9 @@ export default function RepRange({ value, onChange }: { value: Value; onChange: 
             );
           })}
         </View>
-        <Text style={{ color: C.sub, fontSize: 13, marginHorizontal: 4 }}>How much Lift adds when you move up.</Text>
+        <Text style={{ color: C.sub, fontSize: 13, marginHorizontal: 4 }}>{value.kind === 'assisted' ? 'How much help Lift takes off when you move up.' : 'How much Lift adds when you move up.'}</Text>
       </View>
+      )}
     </View>
   );
 }

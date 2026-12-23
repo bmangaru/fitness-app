@@ -37,7 +37,8 @@ async function scheduleRestEnd(seconds: number, body: string) {
     if (!(await allowNotifications())) return;
     await Notifications.scheduleNotificationAsync({
       identifier: REST_ID,
-      content: { title: 'Rest over', body, sound: 'default' },
+      // Lift's own ding-ding (assets/sounds/rest-bell.wav, bundled by the build).
+      content: { title: 'Rest over', body, sound: 'rest-bell.wav' },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.round(seconds), repeats: false },
     });
   } catch {
@@ -61,16 +62,19 @@ export type RestInfo = LiveInfo & { body: string };
 let lastBody = 'Time for your next set';
 
 /** Starts a rest: schedules "Rest over" and shows the Lock Screen countdown. */
-export function beginRest(endsAt: number, totalSec: number, info: RestInfo): Promise<string> {
+// The alert is scheduled first, then the card. With the push server on, the card's push is the
+// alert (it wakes the screen with the same sound), so once the server confirms, the native side
+// takes this local one back: one alert, not two. Without signal it stays, so you're never missed.
+export async function beginRest(endsAt: number, totalSec: number, info: RestInfo): Promise<string> {
   lastBody = info.body;
-  scheduleRestEnd((endsAt - Date.now()) / 1000, info.body);
+  await scheduleRestEnd((endsAt - Date.now()) / 1000, info.body);
   const { body, ...live } = info;
   return startLiveRest(live, body, endsAt, totalSec);
 }
 
 /** The rest got longer or shorter (‹ › in the app). */
-export function moveRest(endsAt: number, totalSec: number) {
-  scheduleRestEnd((endsAt - Date.now()) / 1000, lastBody);
+export async function moveRest(endsAt: number, totalSec: number) {
+  await scheduleRestEnd((endsAt - Date.now()) / 1000, lastBody);
   updateLiveRest(endsAt, totalSec);
 }
 

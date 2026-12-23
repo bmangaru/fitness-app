@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActionSheetIOS, Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { answerLiveRest, dingIfHeadphones, endLiveRest, readLiveRest } from '../../modules/lift-rest';
@@ -15,6 +15,7 @@ import { FIELDS, FieldKey, Key, typedText } from '../keypad';
 import RestChip from '../components/RestChip';
 import Face from '../components/Face';
 import WorkloadSheet from '../components/WorkloadSheet';
+import { notesSummary } from '../notes';
 import { exerciseDone, feelLabel, firstSets, nextTimeText, Plan, planIn, rangeText, restInfo, retarget, sessionsOf, shortNext } from '../plan';
 import SwipeRow from '../components/SwipeRow';
 import { Button, IconButton, Pill } from '../components/ui';
@@ -28,7 +29,14 @@ import { beginRest, endRest, moveRest } from '../rest';
 import { useData } from '../store';
 import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
-import type { Data, Exercise, Feel, Rest, SetEntry, Workout } from '../types';
+import type { Data, Exercise, Feel, Rest, SetEntry, WeightKind, Workout } from '../types';
+
+/** A set in the card's LAST · TODAY column: "110 × 10", "35 × 6" (help, under the HELP column) or "12" (bodyweight reps). */
+function cellText(s: { weight: number; reps: number }, kind?: WeightKind) {
+  if (kind === 'bodyweight') return `${s.reps} reps`;
+  if (kind === 'assisted') return `${fmt(Math.abs(s.weight))} × ${s.reps}`;
+  return `${fmt(s.weight)} × ${s.reps}`;
+}
 
 
 export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
@@ -54,6 +62,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   const [askEi, setAskEi] = useState<number | null>(null);
 
   const rest = data.rest;
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   // Rest over while the app is open: a buzz and the chip goes back to gray. Also picks up
   // −30 / +30 / Skip pressed on the Lock Screen while the app was in the background.
@@ -66,10 +76,14 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         update((d) => (d.rest ? { ...d, rest: { ...d.rest, endsAt: saved.endsAt, totalSec: saved.totalSec || d.rest.totalSec } } : d));
         return;
       }
-      haptic.success();
-      // Only right at the end, not when you reopen Lift long after.
-      if (now - rest.endsAt < 3000) dingIfHeadphones();
-      endLiveRest(); // the "Rest over" alert is left alone, it's going off now
+      // Skip on the Lock Screen wakes Lift in the background for a moment. Then the card must
+      // stay, showing "Time for set 3 · try …"; it closes when you open Lift or start the next rest.
+      if (AppState.currentState === 'active') {
+        haptic.success();
+        // Only right at the end, not when you reopen Lift long after.
+        if (now - rest.endsAt < 3000) dingIfHeadphones();
+        endLiveRest(); // the "Rest over" alert is left alone, it's going off now
+      }
       update((d) => ({ ...d, rest: null }));
       return;
     }
@@ -80,6 +94,14 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     if (!saved.endsAt) update((d) => ({ ...d, rest: null }));
     else if (Math.abs(saved.endsAt - rest.endsAt) > 500) update((d) => (d.rest ? { ...d, rest: { ...d.rest, endsAt: saved.endsAt, totalSec: saved.totalSec || d.rest.totalSec } } : d));
   }, [now, rest, update]);
+
+  // Back in Lift with no rest running: the green "Time for set 3" card has done its job.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active' && !dataRef.current.rest) endLiveRest();
+    });
+    return () => sub.remove();
+  }, []);
 
   const closeChip = useCallback((o: boolean) => !o && setOpenChip(null), []);
 
@@ -175,11 +197,14 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         nameOf,
         previousOf: (id) => previousFor(data.workouts, id),
         isCardio: (id) => isCardio(exerciseOf(id)),
+        kindOf,
         totalSec: sec,
         lines: asks ? linesFor(after, ei) : undefined,
       }),
     );
   };
+
+  const kindOf = (id: string): WeightKind => exerciseOf(id)?.kind ?? 'weights';
 
   /** The four "next time" lines for the Lock Screen, one per answer. */
   const linesFor = (wk: Workout, ei: number): Record<Feel, string> => {
@@ -206,7 +231,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     const earlier = sessionsOf(data.workouts, we.exerciseId);
     return {
       name: ex?.name ?? 'it',
-      summary: `${done.length} set${done.length === 1 ? '' : 's'} · ${fmt(top)} lb · ${done.map((s) => s.reps).join(', ')}`,
+      summary: `${done.length} set${done.length === 1 ? '' : 's'} · ${ex?.kind === 'bodyweight' ? `${done.map((s) => s.reps).join(', ')} reps` : `${ex?.kind === 'assisted' ? `${fmt(-top)} lb help` : `${fmt(top)} lb`} · ${done.map((s) => s.reps).join(', ')}`}`,
       feel: we.feel,
       next: (f: Feel) => nextTimeText(ex, we.sets, f, earlier, offDay),
     };
@@ -263,7 +288,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       if (exerciseDone(we.sets) && !we.feel) setTimeout(() => setAskEi(ei), 350);
     };
     const { heaviest } = bestFor(data.workouts, w.exercises[ei].exerciseId);
-    const warn = checkSet(set, heaviest);
+    const warn = kindOf(w.exercises[ei].exerciseId) === 'weights' ? checkSet(set, heaviest) : null;
     if (!warn) {
       markDone(set);
       return true;
@@ -365,15 +390,19 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     const ex = exerciseOf(w.exercises[ei].exerciseId);
     if (!ex) return;
     haptic.tap();
-    const options = ['Edit cue', 'Rep range and rest', 'Move up', 'Move down', 'Remove from workout', 'Cancel'];
+    // Setup notes show their values right on the button ("Setup notes · Seat 4 · Knee pad 3").
+    const notes = notesSummary(ex.notes);
+    const options = ['Edit cue', notes ? `Setup notes · ${notes}` : 'Setup notes', 'History', 'Rep range and rest', 'Move up', 'Move down', 'Remove from workout', 'Cancel'];
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: ex.name, options, destructiveButtonIndex: 4, cancelButtonIndex: 5, userInterfaceStyle: 'dark' },
+      { title: ex.name, options, destructiveButtonIndex: 6, cancelButtonIndex: 7, userInterfaceStyle: 'dark' },
       (i) => {
         if (i === 0) Alert.prompt('Cue', `Shown under ${ex.name} every time.`, (t) => editExercise(ex.id, { cue: t.trim() }), 'plain-text', ex.cue);
-        if (i === 1) nav.open({ name: 'exercise', id: ex.id });
-        if (i === 2) moveExercise(ei, -1);
-        if (i === 3) moveExercise(ei, 1);
-        if (i === 4) removeExercise(ei);
+        if (i === 1) nav.open({ name: 'setupNotes', id: ex.id });
+        if (i === 2) nav.open({ name: 'exerciseHistory', id: ex.id });
+        if (i === 3) nav.open({ name: 'exercise', id: ex.id });
+        if (i === 4) moveExercise(ei, -1);
+        if (i === 5) moveExercise(ei, 1);
+        if (i === 6) removeExercise(ei);
       },
     );
   };
@@ -428,14 +457,16 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       const t = ex?.track ?? defaultTrack(ex?.equipment ?? 'treadmill');
       return ['sec', ...(t.distance ? (['mi'] as const) : []), ...(t.level ? (['level'] as const) : []), ...(t.calories ? (['cal'] as const) : [])];
     }
-    return setOf(ei, si)?.done || restFor(ex) <= 0 ? ['w', 'r'] : ['w', 'r', 'rest'];
+    const wr: FieldKey[] = ex?.kind === 'bodyweight' ? ['r'] : ['w', 'r'];
+    return setOf(ei, si)?.done || restFor(ex) <= 0 ? wr : [...wr, 'rest'];
   };
 
   const valueAt = (ei: number, si: number, f: FieldKey): number => {
     const s = setOf(ei, si);
     if (!s) return 0;
     switch (f) {
-      case 'w': return s.weight;
+      // Assisted: the help is saved as a negative weight but typed and shown as a plain number.
+      case 'w': return kindOf(w.exercises[ei].exerciseId) === 'assisted' ? -s.weight : s.weight;
       case 'r': return s.reps;
       case 'rest': return restFor(exerciseOf(w.exercises[ei].exerciseId));
       case 'sec': return s.seconds ?? 0;
@@ -451,7 +482,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       return ex && editExercise(ex.id, { restSec: v });
     }
     const key = ({ w: 'weight', r: 'reps', sec: 'seconds', mi: 'miles', level: 'level', cal: 'calories' } as const)[f];
-    editSet(ei, si, { [key]: v } as Partial<SetEntry>);
+    const val = f === 'w' && kindOf(w.exercises[ei].exerciseId) === 'assisted' ? -Math.abs(v) : v;
+    editSet(ei, si, { [key]: val } as Partial<SetEntry>);
   };
 
   const show = (f: FieldKey, v: number) => (f === 'rest' || f === 'sec' ? clock(v) : f === 'cal' || f === 'r' ? String(Math.round(v)) : fmt(v));
@@ -639,9 +671,11 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <MuscleBadge muscle={ex?.muscle ?? 'other'} />
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }} numberOfLines={1}>
-                    {ex?.name ?? 'Deleted exercise'}
-                  </Text>
+                  <Pressable onPress={() => ex && nav.open({ name: 'exerciseHistory', id: ex.id })} disabled={!ex} accessibilityRole="button" accessibilityHint="Opens its history">
+                    <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }} numberOfLines={1}>
+                      {ex?.name ?? 'Deleted exercise'}
+                    </Text>
+                  </Pressable>
                   {ex?.cue ? <Text style={{ color: C.sub, fontSize: 13 }}>{ex.cue}</Text> : null}
                   {ex && !isCardio(ex) ? (
                     <Pressable onPress={() => nav.open({ name: 'exercise', id: ex.id })} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Goal ${rangeText(ex)} reps. Change rep range`}>
@@ -703,7 +737,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
               <View style={[st.row, { marginTop: 6 }]}>
                 <Text style={[st.head, { width: 34 }]}>SET</Text>
                 <Text style={[st.head, { flex: 1 }]}>{plan ? 'LAST · TODAY' : 'PREVIOUS'}</Text>
-                <Text style={[st.head, { width: 74, textAlign: 'center' }]}>LBS</Text>
+                {ex?.kind === 'bodyweight' ? null : <Text style={[st.head, { width: 74, textAlign: 'center' }]}>{ex?.kind === 'assisted' ? 'HELP' : 'LBS'}</Text>}
                 <Text style={[st.head, { width: 60, textAlign: 'center' }]}>REPS</Text>
                 <View style={{ width: 40, alignItems: 'center' }}>
                   <Ionicons name="checkmark" size={16} color={C.sub} />
@@ -723,17 +757,18 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                       {plan?.targets[si] ? (
                         <View style={{ flex: 1 }}>
                           <Text style={{ color: '#6B7482', fontSize: 12 }} numberOfLines={1}>
-                            {p ? `Last ${fmt(p.weight)} × ${p.reps}` : 'New set'}
+                            {p ? `Last ${cellText(p, ex?.kind)}` : 'New set'}
                           </Text>
                           <Text style={{ color: offDay ? C.purple : C.blue, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
-                            {offDay ? 'Match' : 'Try'} {fmt(plan.targets[si].weight)} × {plan.targets[si].reps}
+                            {offDay ? 'Match' : 'Try'} {cellText(plan.targets[si], ex?.kind)}
                           </Text>
                         </View>
                       ) : (
                         <Text style={{ flex: 1, color: '#6B7482', fontSize: 14 }} numberOfLines={1}>
-                          {p ? `${fmt(p.weight)} × ${p.reps}` : '—'}
+                          {p ? cellText(p, ex?.kind) : '—'}
                         </Text>
                       )}
+                      {ex?.kind === 'bodyweight' ? null : (
                       <View style={{ width: 74, alignItems: 'center' }}>
                         <KeyField
                           width={66}
@@ -742,10 +777,11 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                           active={!!here && here.ei === ei && here.si === si && here.f === 'w'}
                           dim={isOld(ei, si, 'w') ? 'old' : s.done ? 'done' : undefined}
                           onPress={() => openField(ei, si, 'w')}
-                          label={`Set ${si + 1} pounds`}
+                          label={`Set ${si + 1} ${ex?.kind === 'assisted' ? 'pounds of help' : 'pounds'}`}
                           fieldRef={refFor(`${ei}:${si}:w`)}
                         />
                       </View>
+                      )}
                       <View style={{ width: 60, alignItems: 'center' }}>
                         <KeyField
                           width={52}

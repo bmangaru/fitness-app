@@ -48,6 +48,9 @@ const settings = (goal = 3): Settings => ({
   lastBackupAt: null,
   pushKey: '',
   pushDevice: '',
+  icloudBackup: true,
+  lastIcloudAt: null,
+  icloudOffered: false,
 });
 
 // Sunday Dec 20 2026 starts the week of Mon Dec 21.

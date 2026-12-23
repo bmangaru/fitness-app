@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import LineChart from '../components/LineChart';
+import WeekSets from '../components/WeekSets';
 import { Card, Chip, PageHeader, SectionLabel, Stat } from '../components/ui';
 import { ago, bestFor, cardioPoints, clock, fmt, paceText, progressPoints } from '../logic';
 import { isCardio } from '../library';
@@ -35,6 +36,8 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: bottomInset + 24, gap: 16 }}>
         <PageHeader title="Progress" onSetup={() => nav.open({ name: 'setup' })} />
+
+        <WeekSets />
 
         <WeekInReview />
 

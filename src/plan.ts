@@ -2,7 +2,7 @@
 // Plain functions with no React Native imports, so they can be tested in Node.
 import { counts, fmt, previousFor, startingSets } from './logic';
 import type { LiveInfo } from '../modules/lift-rest';
-import type { Data, Exercise, Feel, SetEntry, Settings, Workout } from './types';
+import type { Data, Exercise, Feel, SetEntry, Settings, WeightKind, Workout } from './types';
 
 export const DEFAULT_RANGE = { repMin: 8, repMax: 12, step: 5 };
 
@@ -135,7 +135,7 @@ const hard = (s?: Session) => !!s && (s.feel === 'much' || s.feel === 'pushed');
  * top of the range; when every set reaches the top, one weight step up and back to the bottom.
  * How the last session felt adjusts that, and one bad day never lowers the plan.
  */
-export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step'> | undefined, sessions: Session[], opts: { offDay?: boolean; comebackSince?: number | null; now?: number } = {}): Plan | null {
+export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind'> | undefined, sessions: Session[], opts: { offDay?: boolean; comebackSince?: number | null; now?: number } = {}): Plan | null {
   const { repMin, repMax, step } = rangeOf(exercise);
   if (!sessions[0]) return null;
   // An off day that didn't beat the session before it is passed over, so it never lowers the plan.
@@ -155,17 +155,28 @@ export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step'> |
   let kind: PlanKind;
   let targets: { weight: number; reps: number }[];
   let note: string;
+  const wk = exercise?.kind ?? 'weights';
+  // Moving up: more weight, or for assisted, less help (never below none).
+  const upW = wk === 'assisted' ? Math.min(0, weight + step) : weight + step;
+  const lbs = (w: number) => (wk === 'assisted' ? (w === 0 ? 'no help' : `${fmt(-w)} lb of help`) : `${fmt(w)} lb`);
+  const moveUp = wk === 'assisted' ? `down to ${lbs(upW)}` : `up to ${lbs(upW)}`;
 
   // How last time felt. On an off day, Too much and Pushed never lower or hold the plan by themselves.
   let feel: Feel = last.feel;
   if (last.offDay && (feel === 'much' || feel === 'pushed')) feel = 'right';
   const allTop = sets.every((s) => s.reps >= repMax);
 
-  if (comeback?.session === 1) {
+  if (wk === 'bodyweight') {
+    const b = bodyweightPlan(lastReps, feel, before, comeback, repMin, repMax, n);
+    kind = b.kind;
+    targets = b.reps.map((r) => ({ weight: 0, reps: r }));
+    note = b.note;
+  } else if (comeback?.session === 1) {
     kind = 'comeback';
-    const w = floorTo(weight * COMEBACK_SHARE, step) || weight;
+    // Easier: less weight, or more help on an assisted machine.
+    const w = wk === 'assisted' ? -Math.ceil((Math.max(-weight, step) * (1 / COMEBACK_SHARE)) / step - 1e-9) * step : floorTo(weight * COMEBACK_SHARE, step) || weight;
     targets = Array.from({ length: n }, () => ({ weight: w, reps: repMin }));
-    note = `Lighter today: ${fmt(w)} lb for ${repMin} each. Finish feeling like you had more left.`;
+    note = `Easier today: ${lbs(w)} for ${repMin} each. Finish feeling like you had more left.`;
   } else if (feel === 'easy') {
     const easyTwice = before?.feel === 'easy' && !comeback;
     if (easyTwice && n < MAX_SETS) {
@@ -175,8 +186,8 @@ export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step'> |
       note = `Easy twice in a row: one more set today, ${n + 1} in all.`;
     } else {
       kind = 'easy';
-      targets = allTop ? Array.from({ length: n }, () => ({ weight: weight + step, reps: repMin })) : same(lastReps.map(clampR), weight + step);
-      note = allTop ? `Last time was easy: up to ${fmt(weight + step)} lb, start back at ${repMin}.` : `Last time was easy: up to ${fmt(weight + step)} lb, same reps.`;
+      targets = allTop ? Array.from({ length: n }, () => ({ weight: upW, reps: repMin })) : same(lastReps.map(clampR), upW);
+      note = allTop ? `Last time was easy: ${moveUp}, start back at ${repMin}.` : `Last time was easy: ${moveUp}, same reps.`;
     }
   } else if (feel === 'pushed') {
     kind = 'hold';
@@ -186,7 +197,7 @@ export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step'> |
     if (hard(before) && n > 1) {
       kind = 'dropSet';
       targets = same(lastReps).slice(0, n - 1);
-      note = `Too much two sessions in a row: one set less today, same weight.`;
+      note = `Too much two sessions in a row: one set less today, same ${wk === 'assisted' ? 'help' : 'weight'}.`;
     } else {
       kind = 'hold';
       targets = same(lastReps);
@@ -194,21 +205,44 @@ export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step'> |
     }
   } else if (allTop) {
     kind = 'weight';
-    targets = Array.from({ length: n }, () => ({ weight: weight + step, reps: repMin }));
-    note = `You hit ${repMax} on every set last time: up to ${fmt(weight + step)} lb, start back at ${repMin}.`;
+    targets = Array.from({ length: n }, () => ({ weight: upW, reps: repMin }));
+    note = `You hit ${repMax} on every set last time: ${moveUp}, start back at ${repMin}.`;
   } else {
     kind = 'reps';
     const up = lastReps.map((r) => (r < repMin ? r + 1 : Math.min(repMax, r + 1)));
     targets = same(up);
-    note = `Same weight, one more rep on each set. ${allOf(n)} at ${repMax} → ${fmt(weight + step)} lb next time.`;
+    note = `Same ${wk === 'assisted' ? 'help' : 'weight'}, one more rep on each set. ${allOf(n)} at ${repMax} → ${lbs(upW)} next time.`;
   }
 
-  if (comeback && comeback.session > 1) note = `${note} Weight goes up one step at a time.`;
+  if (comeback && comeback.session > 1 && wk !== 'bodyweight') note = `${note} ${wk === 'assisted' ? 'Help comes off' : 'Weight goes up'} one step at a time.`;
 
   if (opts.offDay && kind !== 'comeback') {
     return { kind, targets: same(lastReps), last: sets, note: 'Off day: match last time. Anything you beat still moves you up.', comeback, offDay: true, normal: targets };
   }
   return { kind, targets, last: sets, note, comeback, offDay: false };
+}
+
+/**
+ * Bodyweight: reps only. A rep more on each set up to the top of the range, then one more set
+ * (up to 5). Easy adds two reps. One bad day never takes reps away.
+ */
+function bodyweightPlan(last: number[], feel: Feel, before: Session | undefined, comeback: Comeback | null, repMin: number, repMax: number, n: number): { kind: PlanKind; reps: number[]; note: string } {
+  const allTop = last.every((r) => r >= repMax);
+  if (comeback?.session === 1) return { kind: 'comeback', reps: last.map(() => repMin), note: `Easier today: ${repMin} each. Finish feeling like you had more left.` };
+  if (feel === 'pushed' || feel === 'much') {
+    if (feel === 'much' && hard(before) && n > 1) return { kind: 'dropSet', reps: last.slice(0, n - 1), note: 'Too much two sessions in a row: one set less today.' };
+    return { kind: 'hold', reps: last, note: feel === 'pushed' ? 'Last time pushed your limits: same targets again.' : 'Last time was too much: same targets. If it’s too much again, a set comes off.' };
+  }
+  if (allTop) {
+    if (n >= MAX_SETS) return { kind: 'hold', reps: last, note: `${allOf(n)} sets at ${repMax}: time for a harder version, or add weight.` };
+    return { kind: 'addSet', reps: [...last, repMin], note: `You hit ${repMax} on every set: one more set today, ${n + 1} in all.` };
+  }
+  const add = feel === 'easy' ? 2 : 1;
+  return {
+    kind: 'reps',
+    reps: last.map((r) => Math.min(repMax, r + add)),
+    note: `${feel === 'easy' ? 'Last time was easy: two more reps' : 'One more rep'} on each set. ${allOf(n)} at ${repMax} → one more set next time.`,
+  };
 }
 
 /** The sets to start with: today's targets as unticked sets, or null when there's no plan. */
@@ -239,14 +273,18 @@ export function retarget(sets: SetEntry[], from: { weight: number; reps: number 
 }
 
 /** "Next time" line for the workload sheet, from what you just did and the answer. */
-export function nextTimeText(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay = false) {
+export function nextTimeText(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay = false) {
   const plan = planFor(exercise, [{ at: Date.now(), sets: today.filter(counts), feel, offDay }, ...earlier], { now: Date.now() });
   if (!plan) return '';
   const w = Math.max(...plan.targets.map((t) => t.weight));
   const reps = plan.targets.map((t) => t.reps);
   const allSame = reps.every((r) => r === reps[0]);
   const setsLine = plan.targets.length === today.filter(counts).length ? `Same ${plan.targets.length} sets.` : `${plan.targets.length} sets.`;
-  return `${fmt(w)} lb, aim for ${allSame ? `${reps[0]} on every set` : reps.join(', ')}. ${setsLine}`;
+  const aim = `aim for ${allSame ? `${reps[0]} on every set` : reps.join(', ')}`;
+  const k = exercise?.kind ?? 'weights';
+  if (k === 'bodyweight') return `${aim[0].toUpperCase()}${aim.slice(1)}. ${setsLine}`;
+  if (k === 'assisted') return `${w === 0 ? 'No help' : `${fmt(-w)} lb of help`}, ${aim}. ${setsLine}`;
+  return `${fmt(w)} lb, ${aim}. ${setsLine}`;
 }
 
 /** Ticked the last set of a lift: time to ask how it went. */
@@ -267,17 +305,26 @@ export function firstSets(data: Pick<Data, 'workouts' | 'exercises' | 'settings'
 }
 
 /** "110 × 12", "110 × 12, 11, 11" or "115 × 8 · 4 sets": next time's targets in a few words. */
-export function shortNext(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay = false) {
+export function shortNext(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 'kind'> | undefined, today: SetEntry[], feel: Feel, earlier: Session[], offDay = false) {
   const done = today.filter(counts);
   const plan = planFor(exercise, [{ at: Date.now(), sets: done, feel, offDay }, ...earlier], { now: Date.now() });
   if (!plan) return '';
   const w = Math.max(...plan.targets.map((t) => t.weight));
   const reps = plan.targets.map((t) => t.reps);
-  const text = `${fmt(w)} × ${reps.every((r) => r === reps[0]) ? reps[0] : reps.join(', ')}`;
+  const r = reps.every((x) => x === reps[0]) ? `${reps[0]}` : reps.join(', ');
+  const k = exercise?.kind ?? 'weights';
+  const text = k === 'bodyweight' ? `${r} reps` : k === 'assisted' ? `${fmt(-w)} help × ${r}` : `${fmt(w)} × ${r}`;
   return plan.targets.length !== done.length ? `${text} · ${plan.targets.length} sets` : text;
 }
 
-const target = (s?: SetEntry) => (s && s.reps > 0 ? `${fmt(s.weight)} × ${s.reps}` : '');
+/** "110 × 10", "12 reps" (bodyweight) or "35 help × 6" (assisted). */
+export function setText(s: Pick<SetEntry, 'weight' | 'reps'>, kind: WeightKind = 'weights') {
+  if (kind === 'bodyweight' || (kind === 'weights' && s.weight === 0)) return `${s.reps} reps`;
+  if (kind === 'assisted' || s.weight < 0) return s.weight === 0 ? `${s.reps} reps, no help` : `${fmt(-s.weight)} help × ${s.reps}`;
+  return `${fmt(s.weight)} × ${s.reps}`;
+}
+
+const target = (s: SetEntry | undefined, kind: WeightKind) => (s && s.reps > 0 ? setText(s, kind) : '');
 
 /**
  * The Lock Screen card after a ticked set: what's next and today's target for it, what to show
@@ -291,6 +338,8 @@ export function restInfo(
     nameOf: (id: string) => string;
     previousOf: (id: string) => SetEntry[];
     isCardio: (id: string) => boolean;
+    /** How each exercise's weight works (bodyweight, assisted); default weights. */
+    kindOf?: (id: string) => WeightKind;
     totalSec: number;
     /** The four "next time" lines, when this was the last set and it should ask. */
     lines?: Record<Feel, string>;
@@ -299,18 +348,19 @@ export function restInfo(
   const ex = w.exercises[ei];
   const name = o.nameOf(ex.exerciseId);
   const rested = clockShort(o.totalSec);
+  const kindOf = (id: string) => o.kindOf?.(id) ?? 'weights';
   const lastOf = (id: string, setIndex: number) => {
     const prev = o.previousOf(id);
     if (!prev.length) return 'first time';
     const p = prev[Math.min(setIndex, prev.length - 1)];
-    return (p.seconds ?? 0) > 0 ? '' : `last time ${fmt(p.weight)} × ${p.reps}`;
+    return (p.seconds ?? 0) > 0 ? '' : `last time ${setText(p, kindOf(id))}`;
   };
   const ask = o.lines && exerciseDone(ex.sets) && !ex.feel ? name : '';
   const base = { ask, askId: ask ? `${w.id}:${ei}` : '', answer: '' as const, lines: o.lines ?? { easy: '', right: '', pushed: '', much: '' } };
 
   const next = ex.sets.findIndex((s, j) => j > si && !s.done);
   if (next >= 0) {
-    const t = target(ex.sets[next]);
+    const t = target(ex.sets[next], kindOf(ex.exerciseId));
     return {
       ...base,
       title: name,
@@ -327,7 +377,7 @@ export function restInfo(
     const other = w.exercises[after];
     const n = o.nameOf(other.exerciseId);
     const first = other.sets.findIndex((s) => !s.done);
-    const t = o.isCardio(other.exerciseId) ? '' : target(other.sets[first]);
+    const t = o.isCardio(other.exerciseId) ? '' : target(other.sets[first], kindOf(other.exerciseId));
     return {
       ...base,
       title: `Next: ${n}`,

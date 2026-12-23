@@ -25,7 +25,17 @@ export type Exercise = {
   repMin?: number;
   repMax?: number;
   step?: number;
+  /** How the weight works. Bodyweight logs reps only; assisted logs the machine's help as a
+   *  negative weight, so less help is a higher number (and a record). Default 'weights'. */
+  kind?: WeightKind;
+  /** Setup notes ("Seat 4", "Bench angle 3"), shown in the exercise's menu. */
+  notes?: SetupNote[];
 };
+
+export type WeightKind = 'weights' | 'bodyweight' | 'assisted';
+
+/** One saved setting. A number gets − and + buttons; anything else is a word you type. */
+export type SetupNote = { label: string; value: string };
 
 /** How an exercise felt, asked after its last set. Skipping counts as 'right'. */
 export type Feel = 'easy' | 'right' | 'pushed' | 'much';
@@ -107,6 +117,12 @@ export type Settings = {
   pushKey: string;
   /** A random id for this phone on the push server. */
   pushDevice: string;
+  /** Save a backup to iCloud Drive › Lift after workouts. */
+  icloudBackup: boolean;
+  /** When the last iCloud backup was saved (ms), or null. */
+  lastIcloudAt: number | null;
+  /** Already asked to restore from iCloud on this (new, empty) phone. */
+  icloudOffered: boolean;
 };
 
 /** Medals earned so far: { [medalId]: { tierIndex, dates: [ISO per tier] } }. Only used to spot new tiers. */

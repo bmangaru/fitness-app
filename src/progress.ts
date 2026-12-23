@@ -6,7 +6,8 @@
 // mistaken workout rolls progress back, and editing one never counts it twice.
 
 import { counts, est1RM, paceOf, setVolume } from './logic';
-import type { MedalRecord, Settings, SetEntry, Workout } from './types';
+import { MUSCLES } from './library';
+import type { Exercise, MedalRecord, Muscle, Settings, SetEntry, Workout } from './types';
 
 const DAY = 86400000;
 
@@ -106,12 +107,15 @@ export type Best = {
   /** Cardio: longest distance in one round, and fastest pace (seconds a mile; 0 = none yet). */
   bestMiles: number;
   bestPace: number;
+  /** Bodyweight (weight 0): most reps in one set. */
+  bestReps: number;
   logged: boolean;
 };
 
 /** Your bests for an exercise from finished workouts you logged live (added ones don't count). */
 export function bestsFor(ws: Workout[], exerciseId: string, excludeId?: string, before = Infinity): Best {
-  const b: Best = { heaviest: 0, best1RM: 0, bestVolume: 0, bestMiles: 0, bestPace: 0, logged: false };
+  // Heaviest and 1RM start below zero so assisted sets (negative: the help) can set records too.
+  const b: Best = { heaviest: -Infinity, best1RM: -Infinity, bestVolume: 0, bestMiles: 0, bestPace: 0, bestReps: 0, logged: false };
   for (const w of ws) {
     if (w.id === excludeId || w.finishedAt == null || w.manual || w.startedAt >= before) continue;
     for (const ex of w.exercises) {
@@ -125,10 +129,15 @@ export function bestsFor(ws: Workout[], exerciseId: string, excludeId?: string, 
         if (pace && (!b.bestPace || pace < b.bestPace)) b.bestPace = pace;
         b.heaviest = Math.max(b.heaviest, s.weight);
         b.best1RM = Math.max(b.best1RM, est1RM(s));
+        if (s.weight === 0) b.bestReps = Math.max(b.bestReps, s.reps);
         vol += setVolume(s);
       }
       b.bestVolume = Math.max(b.bestVolume, vol);
     }
+  }
+  if (!b.logged) {
+    b.heaviest = 0;
+    b.best1RM = 0;
   }
   return b;
 }
@@ -137,6 +146,8 @@ export function bestsFor(ws: Workout[], exerciseId: string, excludeId?: string, 
 export function setIsPR(s: SetEntry, best: Best) {
   if (!counts(s) || !best.logged) return false;
   if ((s.seconds ?? 0) > 0) return cardioPR(s, best) != null;
+  // Bodyweight: more reps than ever.
+  if (s.weight === 0 && best.heaviest <= 0) return best.bestReps > 0 && s.reps > best.bestReps;
   return s.weight > best.heaviest || est1RM(s) > best.best1RM;
 }
 
@@ -149,7 +160,7 @@ export function cardioPR(s: SetEntry, best: Best): 'distance' | 'pace' | null {
   return null;
 }
 
-export type PR = { exerciseId: string; kind: 'weight' | '1rm' | 'volume' | 'distance' | 'pace'; set?: SetEntry; value: number };
+export type PR = { exerciseId: string; kind: 'weight' | '1rm' | 'volume' | 'reps' | 'distance' | 'pace'; set?: SetEntry; value: number };
 
 /** The records a workout set, at most one line per exercise (the biggest news first). */
 export function workoutPRs(w: Workout, ws: Workout[]): PR[] {
@@ -171,6 +182,11 @@ export function workoutPRs(w: Workout, ws: Workout[]): PR[] {
     const top = sets.reduce((a, b) => (est1RM(b) > est1RM(a) ? b : a));
     const heavy = sets.reduce((a, b) => (b.weight > a.weight ? b : a));
     const vol = sets.reduce((n, s) => n + setVolume(s), 0);
+    if (heavy.weight === 0 && best.heaviest <= 0) {
+      const most = sets.reduce((a, b) => (b.reps > a.reps ? b : a));
+      if (best.bestReps > 0 && most.reps > best.bestReps) out.push({ exerciseId: ex.exerciseId, kind: 'reps', set: most, value: most.reps });
+      continue;
+    }
     if (heavy.weight > best.heaviest) out.push({ exerciseId: ex.exerciseId, kind: 'weight', set: heavy, value: heavy.weight });
     else if (est1RM(top) > best.best1RM) out.push({ exerciseId: ex.exerciseId, kind: '1rm', set: top, value: est1RM(top) });
     else if (vol > best.bestVolume) out.push({ exerciseId: ex.exerciseId, kind: 'volume', value: vol });
@@ -607,4 +623,58 @@ export function deletionImpact(ws: Workout[], settings: Settings, id: string, na
     out.push({ kind: 'record', title: `${nameOf(pr.exerciseId)} record${what}`, change: 'won’t count' });
   }
   return { lines: out };
+}
+
+// ---------------- Sets this week ----------------
+
+/** 10–20 hard sets a week per muscle is the range most studies find works best for growth. */
+export const WEEK_SETS_RANGE = { low: 10, high: 20 };
+
+export type WeekSets = {
+  /** Sets per muscle this week (Sunday to today), strength only. */
+  byMuscle: Partial<Record<Muscle, number>>;
+  total: number;
+  /** Short nudges: a group not trained for a week or more, or pull far behind push (or the reverse). */
+  nudges: { text: string; tone: 'red' | 'orange' }[];
+};
+
+export function weekSets(ws: Workout[], exercises: Pick<Exercise, 'id' | 'muscle'>[], now = Date.now()): WeekSets {
+  const start = weekStartMs(now);
+  const muscleOf = new Map(exercises.map((e) => [e.id, e.muscle]));
+  const byMuscle: Partial<Record<Muscle, number>> = {};
+  const lastByGroup: Partial<Record<string, number>> = {};
+  let total = 0;
+  for (const w of ws) {
+    if (w.finishedAt == null) continue;
+    for (const ex of w.exercises) {
+      const m = muscleOf.get(ex.exerciseId);
+      if (!m || m === 'cardio' || m === 'other') continue;
+      const n = ex.sets.filter((s) => counts(s) && !((s.seconds ?? 0) > 0)).length;
+      if (!n) continue;
+      const g = MUSCLES[m].group;
+      lastByGroup[g] = Math.max(lastByGroup[g] ?? 0, w.startedAt);
+      if (w.startedAt >= start && w.startedAt <= now) {
+        byMuscle[m] = (byMuscle[m] ?? 0) + n;
+        total += n;
+      }
+    }
+  }
+  const nudges: WeekSets['nudges'] = [];
+  const DAY = 86_400_000;
+  // Only once there's some history, so a brand-new user isn't nagged.
+  if (Object.keys(lastByGroup).length) {
+    for (const g of ['push', 'pull', 'legs'] as const) {
+      const last = lastByGroup[g];
+      const days = last ? Math.floor((now - last) / DAY) : null;
+      const label = g === 'push' ? 'Push' : g === 'pull' ? 'Pull' : 'Legs';
+      if (days == null) nudges.push({ text: `${label}: nothing logged yet.`, tone: 'red' });
+      else if (days >= 7) nudges.push({ text: `${label}: nothing in ${days} days.`, tone: 'red' });
+    }
+  }
+  const sum = (ms: Muscle[]) => ms.reduce((n, m) => n + (byMuscle[m] ?? 0), 0);
+  const push = sum(['chest', 'shoulders', 'triceps']);
+  const pull = sum(['back', 'biceps']);
+  if (push >= 6 && push >= pull * 1.5) nudges.push({ text: `Pull is behind Push this week (${pull} vs ${push} sets). A pull day would even it out.`, tone: 'orange' });
+  else if (pull >= 6 && pull >= push * 1.5) nudges.push({ text: `Push is behind Pull this week (${push} vs ${pull} sets). A push day would even it out.`, tone: 'orange' });
+  return { byMuscle, total, nudges };
 }

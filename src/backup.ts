@@ -13,7 +13,7 @@ export type BackupFile = { kind: typeof BACKUP_KIND; version: 1; savedAt: number
 export function makeBackup(data: Data, now = Date.now()): string {
   const { sync, rest, ...kept } = data;
   // The push server key stays on this phone too.
-  const file: BackupFile = { kind: BACKUP_KIND, version: 1, savedAt: now, data: { ...kept, settings: { ...kept.settings, pushKey: '', pushDevice: '' } } };
+  const file: BackupFile = { kind: BACKUP_KIND, version: 1, savedAt: now, data: { ...kept, settings: { ...kept.settings, pushKey: '', pushDevice: '', lastIcloudAt: null, icloudOffered: true } } };
   return JSON.stringify(file);
 }
 
@@ -35,6 +35,6 @@ export function readBackup(text: string, current: Data): Restored {
   }
   if (!file || file.kind !== BACKUP_KIND || typeof file.data !== 'object' || !Array.isArray(file.data?.workouts)) throw new Error('That file isn’t a Lift backup.');
   const data = migrate({ ...file.data, rest: null, sync: current.sync });
-  const settings = { ...data.settings, pushKey: current.settings.pushKey, pushDevice: current.settings.pushDevice };
+  const settings = { ...data.settings, pushKey: current.settings.pushKey, pushDevice: current.settings.pushDevice, icloudBackup: current.settings.icloudBackup, lastIcloudAt: current.settings.lastIcloudAt, icloudOffered: true };
   return { data: { ...data, settings, sync: current.sync, rest: null }, savedAt: Number(file.savedAt) || 0, workouts: data.workouts.length };
 }
