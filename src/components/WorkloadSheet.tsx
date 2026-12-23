@@ -19,6 +19,16 @@ const MEANS: Record<Feel, string> = {
   much: '3+ short /\nform broke',
 };
 
+/** The line under both titles: what reps in reserve means, and to think about all your sets. */
+function Rir({ style }: { style?: object }) {
+  return (
+    <Text style={[{ color: C.sub, fontSize: 15, lineHeight: 20 }, style]}>
+      <Text style={{ color: C.faint, fontWeight: '700' }}>Reps in reserve (RIR): </Text>
+      how many more reps you could have done before failing. Think about your sets overall.
+    </Text>
+  );
+}
+
 /** Each face's colours for the Goal → Did table: the number and its box. */
 const TONE: Record<Feel, { fg: string; bg: string }> = {
   easy: { fg: '#8FCBF2', bg: '#17324A' },
@@ -68,7 +78,7 @@ export default function WorkloadSheet({
             </Pressable>
             <Text style={{ color: C.text, fontSize: 21, fontWeight: '800' }}>Picking a face</Text>
           </View>
-          <Text style={{ color: C.sub, fontSize: 15, lineHeight: 20 }}>Think about your last set. How many more reps could you have done?</Text>
+          <Rir />
 
           {/* The faces in a row, like everywhere else, each with what it means. */}
           <View style={{ flexDirection: 'row', gap: 4 }}>
@@ -96,7 +106,7 @@ export default function WorkloadSheet({
                 <Face id={sug.feel} size={32} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: C.text, fontSize: 15, fontWeight: '800' }}>{sug.headline}</Text>
-                  <Text style={{ color: C.sub, fontSize: 12.5 }}>That’s why Lift suggests {FEELS.find((f) => f.id === sug.feel)?.label}.</Text>
+                  <Text style={{ color: C.sub, fontSize: 12.5, lineHeight: 17 }}>{sug.why}</Text>
                 </View>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8 }}>
@@ -121,16 +131,27 @@ export default function WorkloadSheet({
                   </View>
                 </View>
               ))}
+              {sug.tip ? (
+                <View style={st.tip}>
+                  <View style={st.bulb}>
+                    <Ionicons name="bulb-outline" size={16} color={C.blue} />
+                  </View>
+                  <Text style={{ flex: 1, color: '#BFDDFF', fontSize: 13, lineHeight: 18 }}>
+                    <Text style={{ fontWeight: '800' }}>Tip: </Text>
+                    {sug.tip}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           ) : null}
           <Button label="Got it" onPress={() => setInfo(false)} />
         </SafeAreaView>
       ) : a ? (
-        <SafeAreaView edges={['bottom']} style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 8, gap: 14 }}>
-          <View style={{ gap: 4 }}>
+        <SafeAreaView edges={['bottom']} style={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 16, gap: 22 }}>
+          <View style={{ gap: 12 }}>
             <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }}>How was {a.name}?</Text>
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-              <Text style={{ flex: 1, color: C.sub, fontSize: 15, lineHeight: 20 }}>Think about your last set. How many more reps could you have done?</Text>
+              <Rir style={{ flex: 1 }} />
               <Pressable onPress={() => setInfo(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="How to pick a face" style={st.info}>
                 <Ionicons name="information" size={17} color={C.blue} />
               </Pressable>
@@ -147,7 +168,7 @@ export default function WorkloadSheet({
                   onPress={() => pick(f.id)}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${f.label}${suggested ? ', suggested' : ''}`}
+                  accessibilityLabel={`${f.label}: ${MEANS[f.id].replace('\n', ' ')}${suggested ? ', suggested' : ''}`}
                   style={[st.face, on && { borderColor: FACES[f.id].color, backgroundColor: '#20262F' }]}
                 >
                   <View style={[{ borderRadius: 30, padding: 2, borderWidth: 2.5, borderColor: 'transparent' }, suggested && !a.feel && { borderColor: C.blue }]}>
@@ -156,6 +177,7 @@ export default function WorkloadSheet({
                   <Text style={[st.faceLabel, (on || (suggested && !a.feel)) && { color: C.text }]} numberOfLines={1} adjustsFontSizeToFit>
                     {f.label}
                   </Text>
+                  <Text style={st.mean}>{MEANS[f.id]}</Text>
                   {suggested ? <Text style={st.tag}>SUGGESTED</Text> : <View style={{ height: 16 }} />}
                 </Pressable>
               );
@@ -182,15 +204,18 @@ const st = StyleSheet.create({
   face: {
     flex: 1,
     alignItems: 'center',
-    gap: 5,
-    paddingTop: 10,
-    paddingBottom: 8,
+    gap: 6,
+    paddingTop: 12,
+    paddingBottom: 10,
     borderRadius: 16,
     borderWidth: 2,
     borderColor: 'transparent',
     backgroundColor: C.card,
   },
-  faceLabel: { color: C.sub, fontSize: 12, fontWeight: '700', textAlign: 'center', lineHeight: 15 },
+  faceLabel: { color: C.sub, fontSize: 12.5, fontWeight: '700', textAlign: 'center', lineHeight: 16 },
+  mean: { color: C.sub, fontSize: 11, textAlign: 'center', lineHeight: 14, marginTop: -2 },
+  tip: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: C.blueDeep },
+  bulb: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#1F4570', alignItems: 'center', justifyContent: 'center' },
   next: { borderRadius: 14, backgroundColor: C.blueDeep, padding: 12 },
   tag: { color: C.bg, backgroundColor: C.blue, fontSize: 9.5, fontWeight: '900', letterSpacing: 0.4, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   info: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.blueDeep, alignItems: 'center', justifyContent: 'center' },

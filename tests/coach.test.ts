@@ -87,35 +87,55 @@ test('Lighter week targets by kind', () => {
   assert.equal(lightTargets({ kind: 'bodyweight' }, [{ weight: 0, reps: 12 }])[0].reps, 10);
 });
 
-test('Suggested face: on target → Just right, every set green', () => {
-  const t = [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }, { weight: 20, reps: 8 }];
-  const r = suggestFeel([set(20, 8), set(20, 8), set(20, 8)], t);
+const g8 = [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }, { weight: 20, reps: 8 }];
+
+test('Suggested face goes by the average: on goal → Just right', () => {
+  const r = suggestFeel([set(20, 8), set(20, 8), set(20, 8)], g8);
   assert.equal(r.feel, 'right');
   assert.deepEqual(r.tiles.map((x) => x.feel), ['right', 'right', 'right']);
   assert.equal(r.headline, 'You hit your goal on every set');
+  assert.equal(r.why, 'On average you hit your goal, so Lift suggests Just right.');
+  assert.equal(r.tip, null);
+  // 8, 8, 7 averages 0.3 short → still on goal.
+  assert.equal(suggestFeel([set(20, 8), set(20, 8), set(20, 7)], g8).feel, 'right');
 });
 
-test('Suggested face: short by 1–2 → All out, by 3+ → Too much, lowered weight → Too much', () => {
-  const t = [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }, { weight: 20, reps: 8 }];
-  const p = suggestFeel([set(20, 8), set(20, 7), set(20, 6)], t);
-  assert.equal(p.feel, 'pushed');
-  assert.deepEqual(p.tiles.map((x) => x.feel), ['right', 'pushed', 'pushed']);
-  assert.equal(p.headline, 'Sets 2 and 3 were close');
-  const m = suggestFeel([set(20, 8), set(20, 8), set(20, 5)], t);
-  assert.equal(m.feel, 'much');
-  assert.equal(m.headline, 'Set 3 was a lot today');
-  const l = suggestFeel([set(20, 8), set(15, 8), set(15, 8)], t);
+test('Same reps, same face: 8, 8, 5 and 7, 7, 7 are both All out', () => {
+  const a = suggestFeel([set(20, 8), set(20, 8), set(20, 5)], g8);
+  const b = suggestFeel([set(20, 7), set(20, 7), set(20, 7)], g8);
+  assert.equal(a.feel, 'pushed');
+  assert.equal(b.feel, 'pushed');
+  assert.deepEqual(a.tiles.map((x) => x.feel), ['right', 'right', 'much']);
+  assert.equal(a.why, 'On average you were 1 rep short per set, so Lift suggests All out.');
+  assert.equal(b.headline, 'Sets 1, 2 and 3 were close');
+});
+
+test('3+ short on average, or a lighter weight → Too much', () => {
+  assert.equal(suggestFeel([set(20, 6), set(20, 5), set(20, 4)], g8).feel, 'much');
+  const l = suggestFeel([set(20, 8), set(15, 8), set(15, 8)], g8);
   assert.equal(l.feel, 'much');
   assert.deepEqual(l.tiles.map((x) => x.feel), ['right', 'much', 'much']);
 });
 
-test('Suggested face: beat it by 2+ on the last set → Easy; no targets → no suggestion', () => {
-  const t = [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }];
-  const e = suggestFeel([set(20, 9), set(20, 10)], t);
+test('2+ over on average → Easy; no targets → no suggestion', () => {
+  const e = suggestFeel([set(20, 10), set(20, 10), set(20, 9)], g8);
   assert.equal(e.feel, 'easy');
-  assert.deepEqual(e.tiles.map((x) => x.feel), ['right', 'easy']);
-  assert.equal(suggestFeel([set(20, 9), set(20, 9)], t).feel, 'right');
+  assert.equal(e.headline, 'You beat your goal with reps to spare');
   assert.equal(suggestFeel([set(20, 9)], null).feel, null);
+});
+
+test('Tips: slow start (5, 8, 8) and big drop (15, 12, 6)', () => {
+  const slow = suggestFeel([set(20, 5), set(20, 8), set(20, 8)], g8);
+  assert.equal(slow.feel, 'pushed');
+  assert.equal(slow.headline, 'Set 1 was short, then you hit your goal');
+  assert.match(slow.tip ?? '', /warm-up set/);
+  const g12 = [{ weight: 20, reps: 12 }, { weight: 20, reps: 12 }, { weight: 20, reps: 12 }];
+  const drop = suggestFeel([set(20, 15), set(20, 12), set(20, 6)], g12);
+  assert.equal(drop.feel, 'pushed');
+  assert.deepEqual(drop.tiles.map((x) => x.feel), ['easy', 'right', 'much']);
+  assert.match(drop.tip ?? '', /Rest 2–3 minutes/);
+  // Even sets and small drops get no tip.
+  assert.equal(suggestFeel([set(20, 8), set(20, 8), set(20, 5)], g8).tip, null);
 });
 
 const wk = (id: string, daysAgo: number, exs: { exerciseId: string; sets: SetEntry[] }[]): Workout => ({ id, name: 'W', routineId: null, startedAt: NOW - daysAgo * DAY, finishedAt: NOW - daysAgo * DAY + 3600_000, note: '', exercises: exs });
