@@ -117,7 +117,7 @@ private struct Resting: View {
 
       if #available(iOS 17.0, *) {
         if asking {
-          Faces()
+          Faces(suggest: state.lines["suggest"] ?? "")
         } else {
           if !state.answer.isEmpty {
             Answered(state: state)
@@ -163,7 +163,7 @@ private struct RestOver: View {
       // a face tapped in the meantime, so the faces only show when there's no target.
       if state.target.isEmpty && asking {
         if #available(iOS 17.0, *) {
-          Faces()
+          Faces(suggest: state.lines["suggest"] ?? "")
         }
       } else if !state.target.isEmpty {
         HStack(spacing: 8) {
@@ -239,21 +239,40 @@ private struct BigButton: View {
   }
 }
 
-/// The four faces as buttons. Tapping one saves the answer without opening Lift.
+/// The four faces as buttons. Tapping one saves the answer without opening Lift. The face Lift
+/// suggests from your reps gets a blue ring, a blue name and a small SUGGESTED tag; you still pick.
 @available(iOS 17.0, *)
 private struct Faces: View {
+  let suggest: String
   var body: some View {
     HStack(spacing: 6) {
       ForEach(restFeels) { f in
+        let on = f.id == suggest
         Button(intent: FeelIntent(feel: f.id)) {
           VStack(spacing: 3) {
-            FaceView(id: f.id, size: 34)
-            Text(f.label).font(.system(size: 11, weight: .bold)).foregroundColor(sub).lineLimit(1).minimumScaleFactor(0.8)
+            FaceView(id: f.id, size: 30)
+              .padding(2)
+              .overlay(Circle().stroke(on ? blue : Color.clear, lineWidth: 2.5))
+            Text(f.label).font(.system(size: 11, weight: .bold)).foregroundColor(on ? blue : sub).lineLimit(1).minimumScaleFactor(0.8)
           }
           .frame(maxWidth: .infinity)
           .padding(.vertical, 6)
           .background(tileBg)
           .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+          .overlay(alignment: .top) {
+            if on {
+              Text("SUGGESTED")
+                .font(.system(size: 8, weight: .heavy))
+                .kerning(0.4)
+                .foregroundColor(ink)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(blue)
+                .clipShape(Capsule())
+                // Sits on the tile's top edge, so every tile keeps the same height.
+                .offset(y: -6)
+            }
+          }
         }
         .buttonStyle(.plain)
       }

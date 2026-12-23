@@ -228,13 +228,14 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
 
   const kindOf = (id: string): WeightKind => exerciseOf(id)?.kind ?? 'weights';
 
-  /** The four "next time" lines for the Lock Screen, one per answer. */
-  const linesFor = (wk: Workout, ei: number): Record<Feel, string> => {
+  /** The four "next time" lines for the Lock Screen, one per answer, and the face Lift suggests. */
+  const linesFor = (wk: Workout, ei: number): Record<Feel, string> & { suggest: Feel | '' } => {
     const we = wk.exercises[ei];
     const ex = exerciseOf(we.exerciseId);
     const earlier = sessionsOf(data.workouts, we.exerciseId);
     const line = (f: Feel) => `next time ${ex?.name ?? 'this'} ${shortNext(ex, we.sets, f, earlier, !!wk.offDay)}`.trim();
-    return { easy: line('easy'), right: line('right'), pushed: line('pushed'), much: line('much') };
+    const suggest = suggestFeel(we.sets, plans.get(we.exerciseId)?.targets, ex?.kind ?? 'weights').feel ?? '';
+    return { easy: line('easy'), right: line('right'), pushed: line('pushed'), much: line('much'), suggest };
   };
 
   // ---------------- How was it? ----------------
@@ -259,7 +260,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       summary: `${ex?.kind === 'bodyweight' ? 'Bodyweight' : ex?.kind === 'assisted' ? `${fmt(-top)} lb help` : `${fmt(top)} lb`}${tText}`,
       feel: we.feel,
       next: (f: Feel) => nextTimeText(ex, we.sets, f, earlier, offDay),
-      suggest: suggestFeel(we.sets, targets, ex?.kind ?? 'weights', previousFor(data.workouts, we.exerciseId)),
+      suggest: suggestFeel(we.sets, targets, ex?.kind ?? 'weights'),
     };
   };
 

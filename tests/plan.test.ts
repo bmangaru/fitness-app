@@ -43,7 +43,7 @@ test('Easy: one step up, never two; easy twice adds a set', () => {
   assert.deepEqual(weights(twice), [100, 100, 100, 100]);
 });
 
-test('Pushed holds; one Too much holds; two hard days in a row take a set off', () => {
+test('All out holds; one Too much holds; two hard days in a row take a set off', () => {
   assert.deepEqual(reps(planFor(undefined, [s(3, 110, [10, 9, 9], 'pushed')], at)), [10, 9, 9]);
   const one = planFor(undefined, [s(3, 110, [10, 9, 9], 'much'), s(6, 110, [9, 9, 9])], at);
   assert.equal(one!.kind, 'hold');

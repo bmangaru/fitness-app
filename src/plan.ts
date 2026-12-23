@@ -28,7 +28,7 @@ export const MAX_SETS = 5;
 export const FEELS: { id: Feel; label: string; effect: string }[] = [
   { id: 'easy', label: 'Easy', effect: 'one weight step up (never two), or a set added if it was easy twice' },
   { id: 'right', label: 'Just right', effect: 'one more rep per set until the top of the range' },
-  { id: 'pushed', label: 'Pushed my limits', effect: 'same targets again' },
+  { id: 'pushed', label: 'All out', effect: 'same targets again' },
   { id: 'much', label: 'Too much', effect: 'same targets; if it’s too much twice in a row, a set comes off' },
 ];
 export const feelLabel = (f: Feel) => FEELS.find((x) => x.id === f)?.label ?? 'Just right';
@@ -167,7 +167,7 @@ export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 
   const lbs = (w: number) => (wk === 'assisted' ? (w === 0 ? 'no help' : `${fmt(-w)} lb of help`) : `${fmt(w)} lb`);
   const moveUp = wk === 'assisted' ? `down to ${lbs(upW)}` : `up to ${lbs(upW)}`;
 
-  // How last time felt. On an off day, Too much and Pushed never lower or hold the plan by themselves.
+  // How last time felt. On an off day, Too much and All out never lower or hold the plan by themselves.
   let feel: Feel = last.feel;
   if (last.offDay && (feel === 'much' || feel === 'pushed')) feel = 'right';
   const allTop = sets.every((s) => s.reps >= repMax);
@@ -198,7 +198,7 @@ export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 
   } else if (feel === 'pushed') {
     kind = 'hold';
     targets = same(lastReps);
-    note = 'Last time pushed your limits: same targets again.';
+    note = 'Last time was all out: same targets again.';
   } else if (feel === 'much') {
     if (hard(before) && n > 1) {
       kind = 'dropSet';
@@ -237,7 +237,7 @@ function bodyweightPlan(last: number[], feel: Feel, before: Session | undefined,
   if (comeback?.session === 1) return { kind: 'comeback', reps: last.map(() => repMin), note: `Easier today: ${repMin} each. Finish feeling like you had more left.` };
   if (feel === 'pushed' || feel === 'much') {
     if (feel === 'much' && hard(before) && n > 1) return { kind: 'dropSet', reps: last.slice(0, n - 1), note: 'Too much two sessions in a row: one set less today.' };
-    return { kind: 'hold', reps: last, note: feel === 'pushed' ? 'Last time pushed your limits: same targets again.' : 'Last time was too much: same targets. If it’s too much again, a set comes off.' };
+    return { kind: 'hold', reps: last, note: feel === 'pushed' ? 'Last time was all out: same targets again.' : 'Last time was too much: same targets. If it’s too much again, a set comes off.' };
   }
   if (allTop) {
     if (n >= MAX_SETS) return { kind: 'hold', reps: last, note: `${allOf(n)} sets at ${repMax}: time for a harder version, or add weight.` };
@@ -376,7 +376,7 @@ export function restInfo(
     kindOf?: (id: string) => WeightKind;
     totalSec: number;
     /** The four "next time" lines, when this was the last set and it should ask. */
-    lines?: Record<Feel, string>;
+    lines?: Record<Feel, string> & { suggest?: Feel | '' };
   },
 ): LiveInfo & { body: string } {
   const ex = w.exercises[ei];

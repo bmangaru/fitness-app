@@ -45,7 +45,7 @@ struct RestFeel: Identifiable, Sendable {
   let id: String
   let label: String
 }
-let restFeels = [RestFeel(id: "easy", label: "Easy"), RestFeel(id: "right", label: "Just right"), RestFeel(id: "pushed", label: "Pushed"), RestFeel(id: "much", label: "Too much")]
+let restFeels = [RestFeel(id: "easy", label: "Easy"), RestFeel(id: "right", label: "Just right"), RestFeel(id: "pushed", label: "All out"), RestFeel(id: "much", label: "Too much")]
 
 /// The rest in progress, saved in the App Group (the one Lift already has for music, under
 /// "lift.rest.*" keys) so the app and the Lock Screen buttons agree.

@@ -87,28 +87,35 @@ test('Lighter week targets by kind', () => {
   assert.equal(lightTargets({ kind: 'bodyweight' }, [{ weight: 0, reps: 12 }])[0].reps, 10);
 });
 
-test('Suggested face: on target → Just right, with tiles and a win', () => {
-  const r = suggestFeel([set(20, 8), set(20, 8), set(20, 8)], [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }, { weight: 20, reps: 8 }], 'weights', [set(15, 12), set(15, 12), set(15, 12)]);
+test('Suggested face: on target → Just right, every set green', () => {
+  const t = [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }, { weight: 20, reps: 8 }];
+  const r = suggestFeel([set(20, 8), set(20, 8), set(20, 8)], t);
   assert.equal(r.feel, 'right');
-  assert.deepEqual(r.tiles.map((t) => t.hit), [true, true, true]);
-  assert.equal(r.win, '+5 lb vs last time');
-  assert.match(r.why, /8 of 8 on every set/);
+  assert.deepEqual(r.tiles.map((x) => x.feel), ['right', 'right', 'right']);
+  assert.equal(r.headline, 'You hit your goal on every set');
 });
 
-test('Suggested face: short by 1–2 → Pushed, by 3+ → Too much, lowered weight → Too much', () => {
+test('Suggested face: short by 1–2 → All out, by 3+ → Too much, lowered weight → Too much', () => {
   const t = [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }, { weight: 20, reps: 8 }];
-  assert.equal(suggestFeel([set(20, 8), set(20, 7), set(20, 6)], t).feel, 'pushed');
-  assert.deepEqual(suggestFeel([set(20, 8), set(20, 7), set(20, 6)], t).tiles.map((x) => x.hit), [true, false, false]);
-  assert.equal(suggestFeel([set(20, 8), set(20, 6), set(20, 5)], t).feel, 'much');
-  assert.equal(suggestFeel([set(20, 8), set(15, 8), set(15, 8)], t).feel, 'much');
+  const p = suggestFeel([set(20, 8), set(20, 7), set(20, 6)], t);
+  assert.equal(p.feel, 'pushed');
+  assert.deepEqual(p.tiles.map((x) => x.feel), ['right', 'pushed', 'pushed']);
+  assert.equal(p.headline, 'Sets 2 and 3 were close');
+  const m = suggestFeel([set(20, 8), set(20, 8), set(20, 5)], t);
+  assert.equal(m.feel, 'much');
+  assert.equal(m.headline, 'Set 3 was a lot today');
+  const l = suggestFeel([set(20, 8), set(15, 8), set(15, 8)], t);
+  assert.equal(l.feel, 'much');
+  assert.deepEqual(l.tiles.map((x) => x.feel), ['right', 'much', 'much']);
 });
 
 test('Suggested face: beat it by 2+ on the last set → Easy; no targets → no suggestion', () => {
   const t = [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }];
-  assert.equal(suggestFeel([set(20, 9), set(20, 10)], t).feel, 'easy');
+  const e = suggestFeel([set(20, 9), set(20, 10)], t);
+  assert.equal(e.feel, 'easy');
+  assert.deepEqual(e.tiles.map((x) => x.feel), ['right', 'easy']);
   assert.equal(suggestFeel([set(20, 9), set(20, 9)], t).feel, 'right');
   assert.equal(suggestFeel([set(20, 9)], null).feel, null);
-  assert.equal(suggestFeel([set(20, 8), set(20, 8)], t, 'weights', [set(20, 8), set(20, 7)]).win, '+1 rep vs last time');
 });
 
 const wk = (id: string, daysAgo: number, exs: { exerciseId: string; sets: SetEntry[] }[]): Workout => ({ id, name: 'W', routineId: null, startedAt: NOW - daysAgo * DAY, finishedAt: NOW - daysAgo * DAY + 3600_000, note: '', exercises: exs });

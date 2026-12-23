@@ -21,8 +21,9 @@ export type LiveInfo = {
   askId: string;
   /** Answer already given, or "" */
   answer: Feel | '';
-  /** The line shown after each answer: "next time Chest Press 110 × 11" */
-  lines: Record<Feel, string>;
+  /** The line shown after each answer: "next time Chest Press 110 × 11". `suggest` is the face
+   *  Lift suggests ("right"), ringed on the Lock Screen; it rides in lines so the card's shape stays the same. */
+  lines: Record<Feel, string> & { suggest?: Feel | '' };
 };
 
 /** The rest countdown on the Lock Screen. Missing in Expo Go, so every call is optional. */

@@ -30,7 +30,13 @@ export type Exercise = {
   kind?: WeightKind;
   /** Setup notes ("Seat 4", "Bench angle 3"), shown in the exercise's menu. */
   notes?: SetupNote[];
+  /** The plateau coach's last word on this exercise: what you chose, and when. */
+  coach?: CoachState;
 };
+
+/** Plateau coach: a lighter week, a swap, or keep going as planned. */
+export type CoachChoice = 'light' | 'swap' | 'keep';
+export type CoachState = { choice: CoachChoice; at: number };
 
 export type WeightKind = 'weights' | 'bodyweight' | 'assisted';
 
