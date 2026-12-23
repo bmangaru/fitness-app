@@ -3,22 +3,20 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
-import Dropdown from '../components/Dropdown';
+import ExerciseSelect from '../components/ExerciseSelect';
 import LineChart from '../components/LineChart';
-import MuscleBadge from '../components/MuscleIcon';
 import WeekCard from '../components/WeekCard';
 import { Card, Chip, PageHeader, SectionLabel, Stat } from '../components/ui';
 import { ago, bestFor, cardioPoints, clock, fmt, paceText, progressPoints } from '../logic';
-import { isCardio, MUSCLE_ORDER, MUSCLES } from '../library';
+import { isCardio } from '../library';
 import { useData } from '../store';
 import { C } from '../theme';
-import type { Muscle } from '../types';
 
 type Measure = 'best' | 'volume';
 
 /**
- * Progress: "This week" at the top, then one card for your exercises, picked with two dropdowns
- * (muscle, then exercise), with the big chart. All time and medals live on History.
+ * Progress: "This week" at the top, then one card for your exercises, picked with one picker
+ * grouped by muscle, with the big chart. All time and medals live on History.
  */
 export default function ProgressScreen({ bottomInset, nav }: { bottomInset: number; nav: Nav }) {
   const { data } = useData();
@@ -31,15 +29,23 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
     return seen.map((id) => data.exercises.find((e) => e.id === id)).filter((e): e is NonNullable<typeof e> => !!e);
   }, [data.workouts, data.exercises]);
 
-  const [muscle, setMuscle] = useState<'all' | Muscle>('all');
   const [picked, setPicked] = useState<string | null>(null);
-  const inMuscle = logged.filter((e) => muscle === 'all' || e.muscle === muscle);
-  const exercise = inMuscle.find((e) => e.id === picked) ?? inMuscle[0] ?? logged[0];
+  const exercise = logged.find((e) => e.id === picked) ?? logged[0];
+
+  // For the picker: how many sessions each exercise has, and when it was last done.
+  const items = useMemo(
+    () =>
+      logged.map((e) => {
+        const done = data.workouts.filter((w) => w.finishedAt != null && w.exercises.some((x) => x.exerciseId === e.id));
+        const lastAt = done.length ? Math.max(...done.map((w) => w.startedAt)) : null;
+        return { exercise: e, sessions: done.length, last: lastAt ? ago(lastAt) : 'not yet' };
+      }),
+    [logged, data.workouts],
+  );
 
   const points = exercise ? progressPoints(data.workouts, exercise.id) : [];
   const { best, best1RM } = exercise ? bestFor(data.workouts, exercise.id) : { best: null, best1RM: 0 };
   const last = points[points.length - 1];
-  const countOf = (m: Muscle) => logged.filter((e) => e.muscle === m).length;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
@@ -58,29 +64,7 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
           <View style={{ gap: 8 }}>
             <SectionLabel>Your exercises</SectionLabel>
             <Card style={{ padding: 14, gap: 14 }}>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Dropdown
-                  label="Muscle"
-                  value={muscle === 'all' ? 'All muscles' : MUSCLES[muscle].label}
-                  selected={muscle}
-                  onSelect={(k) => {
-                    setMuscle(k as 'all' | Muscle);
-                    setPicked(null);
-                  }}
-                  options={[
-                    { key: 'all', label: 'All muscles', sub: `${logged.length} exercise${logged.length === 1 ? '' : 's'}` },
-                    ...MUSCLE_ORDER.filter((m) => countOf(m) > 0).map((m) => ({ key: m, label: MUSCLES[m].label, sub: `${countOf(m)} exercise${countOf(m) === 1 ? '' : 's'}`, icon: <MuscleBadge muscle={m} size={26} /> })),
-                  ]}
-                />
-                <Dropdown
-                  label="Exercise"
-                  flex={1.3}
-                  value={exercise.name}
-                  selected={exercise.id}
-                  onSelect={setPicked}
-                  options={inMuscle.map((e) => ({ key: e.id, label: e.name, icon: <MuscleBadge muscle={e.muscle} size={26} /> }))}
-                />
-              </View>
+              <ExerciseSelect items={items} selected={exercise.id} onSelect={setPicked} />
 
               {isCardio(exercise) ? (
                 <CardioProgress exerciseId={exercise.id} />
@@ -95,7 +79,14 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
                     <Chip label="Est. 1RM" selected={measure === 'best'} onPress={() => setMeasure('best')} />
                     <Chip label="Volume" selected={measure === 'volume'} onPress={() => setMeasure('volume')} />
                   </View>
-                  <LineChart points={points.map((p) => ({ at: p.at, value: measure === 'best' ? p.best1RM : p.volume }))} color={measure === 'best' ? C.blue : C.green} />
+                  {points.length >= 2 ? (
+                    <LineChart points={points.map((p) => ({ at: p.at, value: measure === 'best' ? p.best1RM : p.volume }))} color={measure === 'best' ? C.blue : C.green} />
+                  ) : (
+                    <View style={{ height: 120, borderRadius: 12, backgroundColor: '#20262F', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 16 }}>
+                      <Ionicons name="analytics-outline" size={22} color={C.sub} />
+                      <Text style={{ color: C.sub, fontSize: 14, textAlign: 'center' }}>Your line starts after your next session.</Text>
+                    </View>
+                  )}
                   <Text style={{ color: C.sub, fontSize: 12.5, lineHeight: 17 }}>
                     {measure === 'best' ? 'Estimated one-rep max from your best set each workout.' : 'Total weight moved for this exercise each workout.'}
                   </Text>
