@@ -1,46 +1,73 @@
 {
   "expo": {
-    "name": "Den",
-    "slug": "den",
-    "scheme": "den",
-    "version": "1.0.0",
-    "orientation": "default",
-    "icon": "./assets/icon.png",
+    "name": "Lift",
+    "slug": "lift",
+    "version": "1.6.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon-dark.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0E1116",
     "ios": {
-      "bundleIdentifier": "com.brianmangaru.den",
+      "bundleIdentifier": "com.brianmangaru.lift",
       "appleTeamId": "2QT89FAU2Y",
-      "supportsTablet": true,
+      "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSHomeKitUsageDescription": "Den uses Apple Home to turn your lights and outlets on and off, and to set charging and sleep timers.",
-        "NSBluetoothAlwaysUsageDescription": "Den uses Bluetooth only for the AirPods battery test in Setup.",
-        "UISupportedInterfaceOrientations": [
-          "UIInterfaceOrientationPortrait"
-        ],
-        "UISupportedInterfaceOrientations~ipad": [
-          "UIInterfaceOrientationPortrait",
-          "UIInterfaceOrientationPortraitUpsideDown",
-          "UIInterfaceOrientationLandscapeLeft",
-          "UIInterfaceOrientationLandscapeRight"
+        "NSAppleMusicUsageDescription": "Lift plays your music playlist while you work out.",
+        "NSPhotoLibraryUsageDescription": "Lift doesn't use your photos. This is required by a system library the app includes.",
+        "NSSupportsLiveActivities": true,
+        "NSSupportsLiveActivitiesFrequentUpdates": true,
+        "NSUbiquitousContainers": {
+          "iCloud.com.brianmangaru.lift": {
+            "NSUbiquitousContainerIsDocumentScopePublic": true,
+            "NSUbiquitousContainerName": "Lift",
+            "NSUbiquitousContainerSupportedFolderLevels": "None"
+          }
+        },
+        "NSLocationWhenInUseUsageDescription": "Lift uses your location to track rides and walks: distance, speed, the route map and the weather where you are. It's only used while Lift is open or a ride is going.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Lift uses your location to track rides and walks: distance, speed, the route map and the weather where you are. It's only used while Lift is open or a ride is going.",
+        "NSMotionUsageDescription": "Lift uses the barometer for how much you climbed, and the step counter for steps and cadence on walks and runs.",
+        "UIBackgroundModes": [
+          "location"
         ]
       },
       "entitlements": {
-        "com.apple.developer.homekit": true,
         "com.apple.security.application-groups": [
-          "group.com.brianmangaru.den"
+          "group.com.brianmangaru.music"
         ],
-        "com.apple.developer.icloud-container-identifiers": [],
-        "com.apple.developer.ubiquity-kvstore-identifier": "2QT89FAU2Y.com.brianmangaru.den"
+        "com.apple.developer.icloud-container-identifiers": [
+          "iCloud.com.brianmangaru.lift"
+        ],
+        "com.apple.developer.ubiquity-container-identifiers": [
+          "iCloud.com.brianmangaru.lift"
+        ],
+        "com.apple.developer.icloud-services": [
+          "CloudDocuments"
+        ],
+        "com.apple.developer.weatherkit": true
       },
       "icon": {
-        "light": "./assets/icon.png",
-        "dark": "./assets/icon.png",
+        "light": "./assets/icon-dark.png",
+        "dark": "./assets/icon-dark.png",
         "tinted": "./assets/icon-tinted.png"
       }
     },
     "plugins": [
+      [
+        "expo-notifications",
+        {
+          "mode": "production",
+          "sounds": [
+            "./assets/sounds/rest-bell.wav"
+          ]
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Lift uses your location to track rides and walks: distance, speed, the route map and the weather where you are. It's only used while Lift is open or a ride is going."
+        }
+      ],
       "@bacons/apple-targets"
     ],
     "runtimeVersion": {
@@ -49,11 +76,11 @@
     "owner": "bsmangaru",
     "extra": {
       "eas": {
-        "projectId": "28a10df8-aade-46ca-96ac-772136163caf"
+        "projectId": "2ec0ff55-48f7-4e54-bcd6-1d5eb521df3e"
       }
     },
     "updates": {
-      "url": "https://u.expo.dev/28a10df8-aade-46ca-96ac-772136163caf"
+      "url": "https://u.expo.dev/2ec0ff55-48f7-4e54-bcd6-1d5eb521df3e"
     },
     "android": {}
   }
