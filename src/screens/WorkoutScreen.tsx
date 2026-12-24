@@ -159,7 +159,7 @@ function Square({ badge, title, sub, onOpen, onPlay, playLabel }: { badge: React
         haptic.tap();
         onOpen();
       }}
-      style={({ pressed }) => ({ aspectRatio: 1, justifyContent: 'space-between', padding: 14, borderRadius: 18, backgroundColor: pressed ? '#20262F' : C.card })}
+      style={({ pressed }) => ({ minHeight: 116, gap: 10, justifyContent: 'space-between', padding: 14, borderRadius: 18, backgroundColor: pressed ? '#20262F' : C.card })}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         {badge}
