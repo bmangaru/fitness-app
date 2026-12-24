@@ -14,6 +14,7 @@ import { lastPush, looksLikeKey } from '../push';
 import { beginRest } from '../rest';
 import { Group, Row } from '../components/SettingsList';
 import { TopBar } from '../components/ui';
+import { askWeight } from './RideScreen';
 import * as haptic from '../haptics';
 import { backupName, makeBackup, readBackup } from '../backup';
 import { ago, clock, dayLabel } from '../logic';
@@ -245,6 +246,18 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
           />
         </Group>
 
+        <Group label="YOU" note="Your weight is used only to estimate calories for rides, walks and cardio. It stays on your phone.">
+          <Row
+            icon="scale-outline"
+            color={C.blue}
+            bg={C.blueDeep}
+            title="Your weight"
+            sub={s.weightAt ? `Updated ${dayLabel(s.weightAt)}` : undefined}
+            value={s.weightLb ? `${s.weightLb} lb` : 'Not set'}
+            onPress={() => askWeight(s.weightLb, (lb) => update((d) => ({ ...d, settings: { ...d.settings, weightLb: lb, weightAt: Date.now() } })))}
+          />
+        </Group>
+
         <Group label="LIBRARY">
           <Row icon="list" color={C.orange} bg={C.orangeDeep} title="Routines" value={String(data.routines.length)} onPress={() => nav.open({ name: 'routines' })} />
           <Row icon="barbell-outline" color={C.orange} bg={C.orangeDeep} title="Exercises" value={String(data.exercises.length)} onPress={() => nav.open({ name: 'exercises' })} />
@@ -252,6 +265,7 @@ export default function SetupScreen({ nav }: { nav: Nav }) {
 
         <Group label="CONNECTED">
           <Row icon="musical-notes" color={C.purple} bg={C.purpleDeep} title="Music" value={data.settings.playlistName} onPress={() => nav.open({ name: 'music' })} />
+          <Row icon="map-outline" color={C.green} bg={C.greenDeep} title="Rides and walks" sub="Maps and weather" value="Apple Maps & Apple Weather" />
           <Row
             icon="grid-outline"
             color={C.green}

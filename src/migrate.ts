@@ -17,6 +17,8 @@ export const DEFAULT_SETTINGS: Settings = {
   icloudBackup: true,
   lastIcloudAt: null,
   icloudOffered: false,
+  weightLb: null,
+  weightAt: null,
 };
 
 const ROUTINES = [

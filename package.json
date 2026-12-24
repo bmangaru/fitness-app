@@ -5,7 +5,7 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo start --ios",
-    "test": "node --experimental-strip-types --no-warnings --import ./tests/ts-resolve.mjs --test tests/logic.test.ts tests/progress.test.ts tests/plan.test.ts tests/backup.test.ts tests/kinds.test.ts tests/coach.test.ts"
+    "test": "node --experimental-strip-types --no-warnings --import ./tests/ts-resolve.mjs --test tests/logic.test.ts tests/progress.test.ts tests/plan.test.ts tests/backup.test.ts tests/kinds.test.ts tests/coach.test.ts tests/ride.test.ts"
   },
   "dependencies": {
     "@bacons/apple-targets": "5.0.0",
@@ -14,6 +14,7 @@
     "expo": "~58.1.4",
     "expo-file-system": "~58.0.18",
     "expo-haptics": "~58.0.8",
+    "expo-location": "~58.0.24",
     "expo-notifications": "~58.1.12",
     "expo-sharing": "~58.0.24",
     "expo-status-bar": "~58.0.6",
@@ -21,6 +22,7 @@
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-gesture-handler": "3.3.0",
+    "react-native-maps": "1.29.11",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-svg": "15.16.0",

@@ -62,9 +62,12 @@ export default function HistoryScreen({ bottomInset, nav }: { bottomInset: numbe
                             {w.name}
                           </Text>
                           {w.offDay ? <Ionicons name="moon" size={13} color={C.purple} accessibilityLabel="Off day" /> : null}
+                          {w.outdoor ? <Ionicons name={w.outdoor.kind === 'walk' ? 'walk' : 'bicycle'} size={14} color="#4ADE80" accessibilityLabel={w.outdoor.kind === 'walk' ? 'Walk' : 'Ride'} /> : null}
                         </View>
                         <Text style={ui.rowSub}>
-                          {duration(st.seconds)} · {st.sets} sets · {fmt(st.volume)} lb{w.manual ? ' · added' : ''}
+                          {w.outdoor
+                            ? `${fmt(w.outdoor.miles)} mi · ${duration(w.outdoor.movingSec)} · ${w.outdoor.kind === 'walk' ? `${fmt(w.outdoor.avgMph)} mph` : `${fmt(w.outdoor.climbFt)} ft climb`}`
+                            : `${duration(st.seconds)} · ${st.sets} sets · ${fmt(st.volume)} lb${w.manual ? ' · added' : ''}`}
                         </Text>
                         {w.note ? (
                           <Text style={[ui.rowSub, { color: C.faint, fontStyle: 'italic' }]} numberOfLines={1}>

@@ -22,6 +22,8 @@ import RoutineEditor from './src/screens/RoutineEditor';
 import SetupScreen from './src/screens/SetupScreen';
 import WorkoutDetailScreen from './src/screens/WorkoutDetailScreen';
 import WorkoutScreen from './src/screens/WorkoutScreen';
+import CardioScreen from './src/screens/CardioScreen';
+import RideScreen, { OutdoorDetailScreen } from './src/screens/RideScreen';
 import * as haptic from './src/haptics';
 import { allMedalProgress, diffMedals } from './src/progress';
 import { configurePush } from './modules/lift-rest';
@@ -48,12 +50,14 @@ export type Page =
   | { name: 'addPast' }
   | { name: 'exercises' }
   | { name: 'routines' }
-  | { name: 'sheet' };
+  | { name: 'sheet' }
+  | { name: 'cardio' }
+  | { name: 'ride'; kind: 'ride' | 'walk' };
 
 type Entry = { key: number; page: Page; instant: boolean };
 
 /** These rise from the bottom (and close with ⌄); the rest slide in from the right. */
-const SHEETS = new Set<Page['name']>(['active', 'finish', 'music', 'addPast']);
+const SHEETS = new Set<Page['name']>(['active', 'finish', 'music', 'addPast', 'ride']);
 
 export type Nav = {
   open: (p: Page) => void;
@@ -208,7 +212,7 @@ function renderPage(page: Page, nav: Nav) {
     case 'finish':
       return <FinishScreen nav={nav} unfinished={page.unfinished} />;
     case 'workout':
-      return <WorkoutDetailScreen key={page.id} id={page.id} nav={nav} />;
+      return <WorkoutPage key={page.id} id={page.id} nav={nav} />;
     case 'setup':
       return <SetupScreen nav={nav} />;
     case 'exercise':
@@ -231,7 +235,17 @@ function renderPage(page: Page, nav: Nav) {
       return <RoutinesScreen nav={nav} />;
     case 'sheet':
       return <SheetScreen nav={nav} />;
+    case 'cardio':
+      return <CardioScreen nav={nav} />;
+    case 'ride':
+      return <RideScreen kind={page.kind} nav={nav} />;
   }
+}
+
+/** A saved workout: rides and walks get their own summary. */
+function WorkoutPage({ id, nav }: { id: string; nav: Nav }) {
+  const { data } = useData();
+  return data.workouts.find((w) => w.id === id)?.outdoor ? <OutdoorDetailScreen id={id} nav={nav} /> : <WorkoutDetailScreen id={id} nav={nav} />;
 }
 
 const ORDER: Tab[] = ['history', 'workout', 'progress'];

@@ -38,7 +38,13 @@ export function sheetWorkout(w: Workout, exercises: Exercise[]) {
           ),
         };
       })
-      .filter((e) => e.sets.length),
+      .filter((e) => e.sets.length)
+      // A ride or walk goes to the sheet as one cardio row: moving time, miles, calories.
+      .concat(
+        w.outdoor
+          ? [{ name: w.outdoor.kind === 'walk' ? 'Walk (outdoors)' : 'Ride (outdoors)', group: 'cardio' as Group, cardio: true, sets: [{ seconds: w.outdoor.movingSec, miles: w.outdoor.miles, level: 0, calories: w.outdoor.calories ?? 0 }] }]
+          : [],
+      ),
   };
 }
 

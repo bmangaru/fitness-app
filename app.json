@@ -2,7 +2,7 @@
   "expo": {
     "name": "Lift",
     "slug": "lift",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "orientation": "portrait",
     "icon": "./assets/icon-dark.png",
     "userInterfaceStyle": "dark",
@@ -23,7 +23,13 @@
             "NSUbiquitousContainerName": "Lift",
             "NSUbiquitousContainerSupportedFolderLevels": "None"
           }
-        }
+        },
+        "NSLocationWhenInUseUsageDescription": "Lift uses your location to track rides and walks: distance, speed, the route map and the weather where you are. It's only used while Lift is open or a ride is going.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Lift uses your location to track rides and walks: distance, speed, the route map and the weather where you are. It's only used while Lift is open or a ride is going.",
+        "NSMotionUsageDescription": "Lift uses the barometer for how much you climbed, and the step counter for steps and cadence on walks and runs.",
+        "UIBackgroundModes": [
+          "location"
+        ]
       },
       "entitlements": {
         "com.apple.security.application-groups": [
@@ -37,7 +43,8 @@
         ],
         "com.apple.developer.icloud-services": [
           "CloudDocuments"
-        ]
+        ],
+        "com.apple.developer.weatherkit": true
       },
       "icon": {
         "light": "./assets/icon-dark.png",
@@ -53,6 +60,12 @@
           "sounds": [
             "./assets/sounds/rest-bell.wav"
           ]
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Lift uses your location to track rides and walks: distance, speed, the route map and the weather where you are. It's only used while Lift is open or a ride is going."
         }
       ],
       "@bacons/apple-targets"

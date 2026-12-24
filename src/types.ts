@@ -87,6 +87,35 @@ export type Workout = {
   manual?: boolean;
   /** "Off day" switched on: targets match last time, and nothing that day lowers the plan. */
   offDay?: boolean;
+  /** A ride or walk tracked with GPS (Round 20). Such a workout has no exercises. */
+  outdoor?: Outdoor;
+};
+
+export type OutdoorKind = 'ride' | 'walk';
+
+/** One saved point of a ride or walk: lat, lng, seconds from the start, altitude (ft), speed (mph). */
+export type TrackPoint = [number, number, number, number, number];
+
+/** A finished ride or walk. Distances in miles, times in seconds. */
+export type Outdoor = {
+  kind: OutdoorKind;
+  miles: number;
+  movingSec: number;
+  totalSec: number;
+  climbFt: number;
+  /** The highest point, or null without altitude. */
+  highFt: number | null;
+  avgMph: number;
+  topMph: number;
+  /** Walks and runs: steps, and average steps per minute while moving. */
+  steps?: number;
+  cadence?: number;
+  /** Estimated from your weight in Setup, if it's set. */
+  calories?: number;
+  /** Apple Weather at the start. */
+  weather?: { tempF: number; windMph: number; condition: string };
+  /** The route, about one point every 10 m. */
+  track: TrackPoint[];
 };
 
 /** The rest countdown under a set that was just ticked. */
@@ -129,6 +158,10 @@ export type Settings = {
   lastIcloudAt: number | null;
   /** Already asked to restore from iCloud on this (new, empty) phone. */
   icloudOffered: boolean;
+  /** Your weight (lb), for calories on rides, walks and cardio; null = not set. */
+  weightLb: number | null;
+  /** When the weight was last set or confirmed (ms). */
+  weightAt: number | null;
 };
 
 /** Medals earned so far: { [medalId]: { tierIndex, dates: [ISO per tier] } }. Only used to spot new tiers. */

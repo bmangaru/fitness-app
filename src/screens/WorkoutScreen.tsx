@@ -7,6 +7,7 @@ import { listEnter, listExit, listLayout } from '../motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { isMusicAvailable } from '../../modules/suite-music';
+import { ride } from '../../modules/lift-ride';
 import { MiniPlayer } from '../components/NowPlaying';
 import { Button, Card, Divider, PageHeader, SectionLabel, s as ui } from '../components/ui';
 import { useNow } from '../hooks';
@@ -74,50 +75,53 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
           <Button label="Start an empty workout" onPress={() => start('Workout', null, [])} />
         )}
 
+        <RideGoing nav={nav} />
+
+        {/* Start a workout: a square for each routine, then Cardio. Tap to see what's in it; ▶ starts right away. */}
         <View style={{ gap: 8 }}>
-          <SectionLabel>Routines</SectionLabel>
-          <Card>
-            {data.routines.map((r, i) => {
+          <SectionLabel>Start a workout</SectionLabel>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {data.routines.map((r) => {
               const first = data.exercises.find((e) => e.id === r.exerciseIds[0]);
               const last = lastRoutineDate(r);
+              const n = r.exerciseIds.filter((id) => exName(id)).length;
               return (
-                <Animated.View entering={listEnter} exiting={listExit} layout={listLayout} key={r.id}>
-                  {i > 0 ? <Divider /> : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${r.name}, see exercises`}
-                    onPress={() => {
-                      haptic.tap();
-                      setPreview(r.id);
-                    }}
-                    style={[ui.row, { paddingVertical: 14 }]}
-                  >
-                    <MuscleBadge muscle={first?.muscle ?? 'other'} size={40} />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[ui.rowText, { fontWeight: '700', fontSize: 17 }]}>{r.name}</Text>
-                      <Text style={ui.rowSub} numberOfLines={1}>
-                        {r.exerciseIds.map(exName).filter(Boolean).join(', ') || 'No exercises yet'}
-                      </Text>
-                      <Text style={[ui.rowSub, { fontSize: 12 }]}>{last ? `Last done ${ago(last).toLowerCase()}` : 'Not done yet'}</Text>
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Start ${r.name}`}
-                      hitSlop={10}
-                      onPress={() => start(r.name, r.id, r.exerciseIds.filter((id) => exName(id)))}
-                    >
-                      <Ionicons name="play-circle" size={34} color={C.blue} />
-                    </Pressable>
-                  </Pressable>
+                <Animated.View entering={listEnter} exiting={listExit} layout={listLayout} key={r.id} style={{ width: '48.4%' }}>
+                  <Square
+                    badge={<MuscleBadge muscle={first?.muscle ?? 'other'} size={44} />}
+                    title={r.name}
+                    sub={`${n} exercise${n === 1 ? '' : 's'}${last ? ` · ${ago(last)}` : ''}`}
+                    onOpen={() => setPreview(r.id)}
+                    onPlay={() => start(r.name, r.id, r.exerciseIds.filter((id) => exName(id)))}
+                    playLabel={`Start ${r.name}`}
+                  />
                 </Animated.View>
               );
             })}
-            {data.routines.length ? <Divider /> : null}
-            <Pressable accessibilityRole="button" onPress={() => nav.open({ name: 'routine', id: null })} style={ui.row}>
-              <Ionicons name="add-circle-outline" size={24} color={C.sub} />
-              <Text style={[ui.rowText, { color: C.sub }]}>New routine</Text>
-            </Pressable>
-          </Card>
+            <View style={{ width: '48.4%' }}>
+              <Square
+                badge={
+                  <View style={{ width: 44, height: 44, borderRadius: 13, backgroundColor: C.greenDeep, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="heart-outline" size={24} color="#4ADE80" />
+                  </View>
+                }
+                title="Cardio"
+                sub={(() => {
+                  const last = data.workouts.find((w) => w.outdoor);
+                  return last?.outdoor ? `${last.outdoor.kind === 'walk' ? 'Walk' : 'Ride'} · ${fmt(last.outdoor.miles)} mi` : 'Ride, walk or a machine';
+                })()}
+                onOpen={() => nav.open({ name: 'cardio' })}
+              />
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => nav.open({ name: 'routine', id: null })}
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 12, borderRadius: 14, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#3A424E' }}
+          >
+            <Ionicons name="add" size={18} color={C.sub} />
+            <Text style={{ color: C.sub, fontSize: 14, fontWeight: '600' }}>New routine</Text>
+          </Pressable>
         </View>
 
         {isMusicAvailable ? (
@@ -142,6 +146,61 @@ export default function WorkoutScreen({ bottomInset, nav }: { bottomInset: numbe
         }}
       />
     </SafeAreaView>
+  );
+}
+
+/** One square on the Workout tab: icon, name, one line under it, and an optional ▶ in the corner. */
+function Square({ badge, title, sub, onOpen, onPlay, playLabel }: { badge: React.ReactNode; title: string; sub: string; onOpen: () => void; onPlay?: () => void; playLabel?: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${sub}`}
+      onPress={() => {
+        haptic.tap();
+        onOpen();
+      }}
+      style={({ pressed }) => ({ aspectRatio: 1, justifyContent: 'space-between', padding: 14, borderRadius: 18, backgroundColor: pressed ? '#20262F' : C.card })}
+    >
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        {badge}
+        {onPlay ? (
+          <Pressable onPress={onPlay} hitSlop={10} accessibilityRole="button" accessibilityLabel={playLabel} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: C.line, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="play" size={15} color={C.text} />
+          </Pressable>
+        ) : (
+          <Ionicons name="chevron-forward" size={18} color={C.sub} />
+        )}
+      </View>
+      <View>
+        <Text style={{ color: C.text, fontSize: 19, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
+          {title}
+        </Text>
+        <Text style={{ color: C.sub, fontSize: 12, lineHeight: 16 }} numberOfLines={2}>
+          {sub}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** A ride or walk still going (you left the screen): tap to go back to it. */
+function RideGoing({ nav }: { nav: Nav }) {
+  useNow(2000, true);
+  const s = ride.state();
+  if (!s?.running) return null;
+  return (
+    <Pressable onPress={() => nav.open({ name: 'ride', kind: s.kind })} accessibilityRole="button">
+      <Card style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: C.greenDeep }}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: s.paused ? C.orange : C.green }} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }}>{s.kind === 'walk' ? 'Walk' : 'Ride'} in progress</Text>
+          <Text style={ui.rowSub}>
+            {fmt(s.distanceM / 1609.344)} mi · {clock(s.movingSec)} moving{s.paused ? ' · paused' : ''}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={C.sub} />
+      </Card>
+    </Pressable>
   );
 }
 

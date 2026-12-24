@@ -6,6 +6,8 @@ import type { Nav } from '../../App';
 import ExerciseSelect from '../components/ExerciseSelect';
 import LineChart from '../components/LineChart';
 import WeekCard from '../components/WeekCard';
+import { outdoorPoints, paceClock } from '../ride';
+import type { Muscle, OutdoorKind } from '../types';
 import { Card, Chip, PageHeader, SectionLabel, Stat } from '../components/ui';
 import { ago, bestFor, cardioPoints, clock, fmt, paceText, progressPoints } from '../logic';
 import { isCardio } from '../library';
@@ -30,18 +32,26 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
   }, [data.workouts, data.exercises]);
 
   const [picked, setPicked] = useState<string | null>(null);
-  const exercise = logged.find((e) => e.id === picked) ?? logged[0];
 
-  // For the picker: how many sessions each exercise has, and when it was last done.
-  const items = useMemo(
-    () =>
-      logged.map((e) => {
-        const done = data.workouts.filter((w) => w.finishedAt != null && w.exercises.some((x) => x.exerciseId === e.id));
-        const lastAt = done.length ? Math.max(...done.map((w) => w.startedAt)) : null;
-        return { exercise: e, sessions: done.length, last: lastAt ? ago(lastAt) : 'not yet' };
-      }),
-    [logged, data.workouts],
-  );
+  // For the picker: how many sessions each exercise has, and when it was last done. Rides and
+  // walks are in it too, under Cardio. Most recent first.
+  const items = useMemo(() => {
+    const ex = logged.map((e) => {
+      const done = data.workouts.filter((w) => w.finishedAt != null && w.exercises.some((x) => x.exerciseId === e.id));
+      const lastAt = done.length ? Math.max(...done.map((w) => w.startedAt)) : 0;
+      return { exercise: { id: e.id, name: e.name, muscle: e.muscle }, sessions: done.length, last: lastAt ? ago(lastAt) : 'not yet', lastAt };
+    });
+    const out = (['ride', 'walk'] as OutdoorKind[]).flatMap((k) => {
+      const pts = outdoorPoints(data.workouts, k);
+      if (!pts.length) return [];
+      const lastAt = pts[pts.length - 1].at;
+      return [{ exercise: { id: `outdoor:${k}`, name: k === 'walk' ? 'Walk (outdoors)' : 'Ride (outdoors)', muscle: 'cardio' as Muscle }, sessions: pts.length, last: ago(lastAt), lastAt }];
+    });
+    return [...out, ...ex].sort((a, b) => b.lastAt - a.lastAt);
+  }, [logged, data.workouts]);
+  const current = items.find((i) => i.exercise.id === picked) ?? items[0];
+  const outdoorKind = current?.exercise.id.startsWith('outdoor:') ? (current.exercise.id.slice(8) as OutdoorKind) : null;
+  const exercise = outdoorKind ? undefined : logged.find((e) => e.id === current?.exercise.id);
 
   const points = exercise ? progressPoints(data.workouts, exercise.id) : [];
   const { best, best1RM } = exercise ? bestFor(data.workouts, exercise.id) : { best: null, best1RM: 0 };
@@ -54,7 +64,7 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
 
         <WeekCard />
 
-        {!exercise ? (
+        {!current ? (
           <Card style={{ padding: 20, gap: 8 }}>
             <Ionicons name="stats-chart-outline" size={28} color={C.blue} />
             <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }}>Your progress shows here</Text>
@@ -64,9 +74,11 @@ export default function ProgressScreen({ bottomInset, nav }: { bottomInset: numb
           <View style={{ gap: 8 }}>
             <SectionLabel>Your exercises</SectionLabel>
             <Card style={{ padding: 14, gap: 14 }}>
-              <ExerciseSelect items={items} selected={exercise.id} onSelect={setPicked} />
+              <ExerciseSelect items={items} selected={current.exercise.id} onSelect={setPicked} />
 
-              {isCardio(exercise) ? (
+              {outdoorKind ? (
+                <OutdoorProgress kind={outdoorKind} nav={nav} />
+              ) : !exercise ? null : isCardio(exercise) ? (
                 <CardioProgress exerciseId={exercise.id} />
               ) : (
                 <>
@@ -154,6 +166,55 @@ function CardioProgress({ exerciseId }: { exerciseId: string }) {
           {last.pace ? ` · ${paceText(last.pace)}` : ''}
         </Text>
       ) : null}
+    </>
+  );
+}
+
+type OutdoorMeasure = 'distance' | 'climb' | 'speed';
+
+/** Rides or walks over time: one point each, with Distance, Climb and Speed (Pace for walks). */
+function OutdoorProgress({ kind, nav }: { kind: OutdoorKind; nav: Nav }) {
+  const { data } = useData();
+  const [m, setM] = useState<OutdoorMeasure>('distance');
+  const pts = useMemo(() => outdoorPoints(data.workouts, kind), [data.workouts, kind]);
+  const walk = kind === 'walk';
+  const longest = Math.max(...pts.map((p) => p.o.miles));
+  const last = pts[pts.length - 1];
+  const value = (o: (typeof pts)[number]['o']) => (m === 'distance' ? o.miles : m === 'climb' ? o.climbFt : walk ? 3600 / Math.max(o.avgMph, 0.01) / 60 : o.avgMph);
+  const color = m === 'distance' ? C.blue : m === 'climb' ? C.orange : C.green;
+  const noun = walk ? 'walk' : 'ride';
+  return (
+    <>
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Stat value={`${fmt(longest)} mi`} label="Longest" />
+        <Stat value={walk ? `${paceClock(3600 / Math.max(last.o.avgMph, 0.01))} /mi` : `${fmt(last.o.avgMph)} mph`} label={walk ? 'Last pace' : 'Last speed'} color={C.blue} />
+        <Stat value={ago(last.at)} label="Last time" />
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Chip label="Distance" selected={m === 'distance'} onPress={() => setM('distance')} />
+        <Chip label="Climb" selected={m === 'climb'} onPress={() => setM('climb')} />
+        <Chip label={walk ? 'Pace' : 'Speed'} selected={m === 'speed'} onPress={() => setM('speed')} />
+      </View>
+      {pts.length >= 2 ? (
+        <LineChart
+          points={pts.map((p) => ({ at: p.at, value: value(p.o) }))}
+          color={color}
+          unit={m === 'distance' ? 'mi' : m === 'climb' ? 'ft' : walk ? '/mi' : 'mph'}
+          format={m === 'speed' && walk ? (n) => paceClock(n * 60) : fmt}
+        />
+      ) : (
+        <View style={{ height: 120, borderRadius: 12, backgroundColor: '#20262F', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 16 }}>
+          <Ionicons name="analytics-outline" size={22} color={C.sub} />
+          <Text style={{ color: C.sub, fontSize: 14, textAlign: 'center' }}>Your line starts after your next {noun}.</Text>
+        </View>
+      )}
+      <Text style={{ color: C.sub, fontSize: 12.5, lineHeight: 17 }}>
+        {m === 'distance' ? `Distance of each ${noun}.` : m === 'climb' ? `How much you climbed on each ${noun}.` : walk ? 'Average pace of each walk. Lower is faster.' : 'Average moving speed of each ride.'}
+      </Text>
+      <Pressable onPress={() => nav.home('history')} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 6 }}>
+        <Text style={{ color: C.blue, fontSize: 15, fontWeight: '600' }}>Every {noun} is in History</Text>
+        <Ionicons name="chevron-forward" size={16} color={C.blue} />
+      </Pressable>
     </>
   );
 }
