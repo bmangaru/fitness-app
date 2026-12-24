@@ -110,19 +110,18 @@ export default function SkipSheet({
           </View>
 
           <View style={st.note}>
-            <Ionicons name="document-text-outline" size={18} color={C.sub} style={{ marginTop: 2 }} />
+            <Ionicons name="document-text-outline" size={18} color={C.sub} style={{ marginTop: 1 }} />
             <View style={{ flex: 1 }}>
               <TextInput
                 value={note}
                 onChangeText={setNote}
-                placeholder="Add a note, like “Left forearm, sore since Tuesday”"
+                placeholder="Add a note"
                 placeholderTextColor="#6B7482"
                 multiline
                 maxLength={200}
                 style={{ color: C.text, fontSize: 15, lineHeight: 20, minHeight: 22, padding: 0 }}
                 accessibilityLabel="Note, optional"
               />
-              <Text style={{ color: '#5B6472', fontSize: 12, marginTop: 4 }}>Note (optional) · saved with today’s workout and your Sheet</Text>
             </View>
           </View>
 
