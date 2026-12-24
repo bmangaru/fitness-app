@@ -51,6 +51,8 @@ const settings = (goal = 3): Settings => ({
   icloudBackup: true,
   lastIcloudAt: null,
   icloudOffered: false,
+  weightLb: null,
+  weightAt: null,
 });
 
 // Sunday Dec 20 2026 starts the week of Mon Dec 21.

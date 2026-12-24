@@ -6,3 +6,10 @@ web-build/
 /android/
 *.log
 .DS_Store
+# Signing files: never commit (the repo is public)
+credentials/
+credentials.json
+*.p12
+*.p8
+*.mobileprovision
+*.pem
