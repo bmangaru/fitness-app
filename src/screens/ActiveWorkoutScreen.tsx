@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import { answerLiveRest, dingIfHeadphones, endLiveRest, readLiveRest } from '../../modules/lift-rest';
@@ -15,24 +15,26 @@ import { FIELDS, FieldKey, Key, typedText } from '../keypad';
 import RestChip from '../components/RestChip';
 import Face from '../components/Face';
 import WorkloadSheet from '../components/WorkloadSheet';
+import ExerciseMenuSheet, { type ExerciseMenu } from '../components/ExerciseMenuSheet';
+import SkipSheet from '../components/SkipSheet';
 import PlateauCard from '../components/PlateauCard';
 import { detectPlateau, type Plateau } from '../plateau';
 import { suggestFeel } from '../suggest';
 import { notesSummary } from '../notes';
-import { exerciseDone, feelLabel, firstSets, nextTimeText, Plan, planIn, rangeText, restInfo, retarget, sessionsOf, shortNext } from '../plan';
+import { exerciseDone, feelLabel, firstSets, nextTimeText, Plan, planIn, rangeOf, rangeText, restInfo, retarget, sessionsOf, setText, shortNext } from '../plan';
 import SwipeRow from '../components/SwipeRow';
 import { Button, IconButton, Pill } from '../components/ui';
 import * as haptic from '../haptics';
 import { useNow } from '../hooks';
-import { bestFor, cardioText, checkSet, clock, counts, dayLabel, fmt, nextSet, previousFor, stepRest, unfinishedSets } from '../logic';
-import { defaultTrack, isCardio, levelLabel } from '../library';
+import { bestFor, cardioText, checkSet, clock, counts, dayLabel, fmt, nextSet, previousFor, SKIP_LABEL, skipExercise, stepRest, unfinishedSets, unskipExercise } from '../logic';
+import { defaultTrack, isCardio, levelLabel, MUSCLES } from '../library';
 import { useMusic } from '../music';
 import { bestsFor, setIsPR } from '../progress';
 import { beginRest, endRest, moveRest } from '../rest';
 import { useData } from '../store';
 import MuscleBadge from '../components/MuscleIcon';
 import { C } from '../theme';
-import type { CoachChoice, Data, Exercise, Feel, Rest, SetEntry, WeightKind, Workout, WorkoutExercise } from '../types';
+import type { CoachChoice, Data, Exercise, Feel, Rest, SetEntry, SkipReason, WeightKind, Workout, WorkoutExercise } from '../types';
 
 /** A set in the card's LAST · TODAY column: "110 × 10", "35 × 6" (help, under the HELP column) or "12" (bodyweight reps). */
 function cellText(s: { weight: number; reps: number }, kind?: WeightKind) {
@@ -65,6 +67,9 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   const [askEi, setAskEi] = useState<number | null>(null);
   // Replace exercise: which card is being swapped out.
   const [replaceEi, setReplaceEi] = useState<number | null>(null);
+  // The "…" menu and the "Skip today?" sheet: which card they're for.
+  const [menuEi, setMenuEi] = useState<number | null>(null);
+  const [skipEi, setSkipEi] = useState<number | null>(null);
   // "Set 3 removed · Undo": what was removed and how to put it back, for about 5 seconds.
   const [undo, setUndo] = useState<{ text: string; restore: () => void; key: number } | null>(null);
   useEffect(() => {
@@ -234,7 +239,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     const ex = exerciseOf(we.exerciseId);
     const earlier = sessionsOf(data.workouts, we.exerciseId);
     const line = (f: Feel) => `next time ${ex?.name ?? 'this'} ${shortNext(ex, we.sets, f, earlier, !!wk.offDay)}`.trim();
-    const suggest = suggestFeel(we.sets, plans.get(we.exerciseId)?.targets, ex?.kind ?? 'weights').feel ?? '';
+    const plan = plans.get(we.exerciseId);
+    const suggest = suggestFeel(we.sets, plan?.targets, ex?.kind ?? 'weights', plan ? null : ex ? rangeOf(ex) : null).feel ?? '';
     return { easy: line('easy'), right: line('right'), pushed: line('pushed'), much: line('much'), suggest };
   };
 
@@ -260,7 +266,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
       summary: `${ex?.kind === 'bodyweight' ? 'Bodyweight' : ex?.kind === 'assisted' ? `${fmt(-top)} lb help` : `${fmt(top)} lb`}${tText}`,
       feel: we.feel,
       next: (f: Feel) => nextTimeText(ex, we.sets, f, earlier, offDay),
-      suggest: suggestFeel(we.sets, targets, ex?.kind ?? 'weights'),
+      // No plan yet (first session): compare with the rep range instead.
+      suggest: suggestFeel(we.sets, targets, ex?.kind ?? 'weights', plans.get(we.exerciseId) ? null : ex ? rangeOf(ex) : null),
     };
   };
 
@@ -465,28 +472,48 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
     update((d) => ({ ...d, exercises: d.exercises.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
 
   const exerciseMenu = (ei: number) => {
-    const ex = exerciseOf(w.exercises[ei].exerciseId);
-    if (!ex) return;
+    if (!exerciseOf(w.exercises[ei]?.exerciseId)) return;
     haptic.tap();
-    // Setup notes show their values right on the button ("Setup notes · Seat 4 · Knee pad 3").
-    const notes = notesSummary(ex.notes);
-    const options = ['Edit cue', notes ? `Setup notes · ${notes}` : 'Setup notes', 'History', 'Replace exercise', 'Rep range and rest', 'Move up', 'Move down', 'Remove from workout', 'Cancel'];
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: ex.name, options, destructiveButtonIndex: 7, cancelButtonIndex: 8, userInterfaceStyle: 'dark' },
-      (i) => {
-        if (i === 0) Alert.prompt('Cue', `Shown under ${ex.name} every time.`, (t) => editExercise(ex.id, { cue: t.trim() }), 'plain-text', ex.cue);
-        if (i === 1) nav.open({ name: 'setupNotes', id: ex.id });
-        if (i === 2) nav.open({ name: 'exerciseHistory', id: ex.id });
-        if (i === 3) {
-          setFocus(null);
-          setReplaceEi(ei);
-        }
-        if (i === 4) nav.open({ name: 'exercise', id: ex.id });
-        if (i === 5) moveExercise(ei, -1);
-        if (i === 6) moveExercise(ei, 1);
-        if (i === 7) removeExercise(ei);
-      },
-    );
+    setFocus(null);
+    setMenuEi(ei);
+  };
+
+  /** What the "…" menu shows for one card: tiles with a peek at each, and today's actions. */
+  const menuFor = (ei: number): ExerciseMenu | null => {
+    const we = w.exercises[ei];
+    const ex = we && exerciseOf(we.exerciseId);
+    if (!we || !ex) return null;
+    const cardio = isCardio(ex);
+    const prev = previousFor(data.workouts, ex.id);
+    const top = prev.length ? prev.reduce((a, b) => (b.weight > a.weight || (b.weight === a.weight && b.reps > a.reps) ? b : a)) : null;
+    const history = !top ? 'No history yet' : cardio ? 'Last time' : `${setText(top, ex.kind ?? 'weights')} last`;
+    const notes = [ex.cue ? 'Cue' : '', notesSummary(ex.notes) ? 'setup' : ''].filter(Boolean).join(' · ') || 'Add a cue';
+    const sets = we.skip ? we.skip.planned : we.sets.length;
+    return {
+      name: ex.name,
+      muscle: ex.muscle,
+      sub: cardio ? `${sets} round${sets === 1 ? '' : 's'}` : `Goal ${rangeText(ex)} reps · ${sets} set${sets === 1 ? '' : 's'}`,
+      index: ei,
+      count: w.exercises.length,
+      history,
+      rangeLabel: cardio ? 'Settings' : 'Rep range',
+      range: cardio ? 'Tracking' : `${rangeText(ex)} · ${clock(restFor(ex))}`,
+      notes: notes.charAt(0).toUpperCase() + notes.slice(1),
+      muscleWord: (MUSCLES[ex.muscle]?.label ?? 'similar').toLowerCase(),
+      skipped: !!we.skip,
+    };
+  };
+
+  /** Skip today: done sets stay, the rest come off (kept for Undo). It stays in the routine. */
+  const skipNow = (ei: number, reason?: SkipReason, note?: string) => {
+    setSkipEi(null);
+    haptic.thud();
+    edit((w) => skipExercise(w, ei, reason, note));
+  };
+
+  const unskip = (ei: number) => {
+    haptic.tap();
+    edit((w) => unskipExercise(w, ei));
   };
 
   const rename = () => Alert.prompt('Workout name', undefined, (t) => t.trim() && edit((w) => ({ ...w, name: t.trim() })), 'plain-text', w.name);
@@ -741,6 +768,35 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
           const plan = plans.get(we.exerciseId) ?? null;
           // Keyed by exercise (and which copy of it), so moving or removing a card animates it.
           const copy = w.exercises.slice(0, ei).filter((x) => x.exerciseId === we.exerciseId).length;
+          // Skipped with nothing done: folded down to one line, with Undo.
+          if (we.skip && !we.sets.length) {
+            return (
+              <Animated.View
+                key={`${we.exerciseId}-${copy}`}
+                entering={listEnter}
+                exiting={listExit}
+                layout={listLayout}
+                style={[st.card, st.skippedCard]}
+                onLayout={(e) => (cardY.current[ei] = e.nativeEvent.layout.y)}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={st.skipBadge}>
+                    <Ionicons name="play-skip-forward" size={17} color={C.sub} />
+                  </View>
+                  <Pressable onPress={() => exerciseMenu(ei)} style={{ flex: 1, gap: 4 }} accessibilityRole="button" accessibilityLabel={`${ex?.name ?? 'Exercise'} skipped${we.skip.reason ? `, ${SKIP_LABEL[we.skip.reason]}` : ''}. Options`}>
+                    <Text style={{ color: C.sub, fontSize: 16, fontWeight: '700' }} numberOfLines={1}>
+                      {ex?.name ?? 'Deleted exercise'}
+                    </Text>
+                    <SkipTags skip={we.skip} />
+                  </Pressable>
+                  <Pressable onPress={() => unskip(ei)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Undo skip for ${ex?.name ?? 'this exercise'}`}>
+                    <Text style={{ color: C.blue, fontSize: 15, fontWeight: '600' }}>Undo</Text>
+                  </Pressable>
+                </View>
+                {we.skip.note ? <Text style={st.skipNote} numberOfLines={2}>{we.skip.note}</Text> : null}
+              </Animated.View>
+            );
+          }
           return (
             <Animated.View
               key={`${we.exerciseId}-${copy}`}
@@ -780,9 +836,22 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                 </Pressable>
               </View>
 
+              {we.skip ? (
+                <View style={{ gap: 6, marginTop: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <SkipTags skip={we.skip} done={we.sets.length} />
+                    <View style={{ flex: 1 }} />
+                    <Pressable onPress={() => unskip(ei)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Undo skip">
+                      <Text style={{ color: C.blue, fontSize: 14, fontWeight: '600' }}>Undo</Text>
+                    </Pressable>
+                  </View>
+                  {we.skip.note ? <Text style={st.skipNote} numberOfLines={2}>{we.skip.note}</Text> : null}
+                </View>
+              ) : null}
+
               {(() => {
                 const pl = plateaus.get(we.exerciseId);
-                if (!pl || !ex || offDay || plan?.kind === 'comeback' || plan?.kind === 'light') return null;
+                if (we.skip || !pl || !ex || offDay || plan?.kind === 'comeback' || plan?.kind === 'light') return null;
                 return (
                   <PlateauCard
                     plateau={pl}
@@ -809,7 +878,7 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                     <Text style={{ fontWeight: '800' }}>Getting back in · session {plan.comeback.session} of {plan.comeback.of}.</Text> {offDay ? '' : plan.note}
                   </Text>
                 </View>
-              ) : plan && !offDay ? (
+              ) : plan && !offDay && !we.skip ? (
                 <View style={st.note}>
                   <Ionicons name="trending-up" size={18} color={C.blue} />
                   <Text style={st.noteText}>{plan.note}</Text>
@@ -919,11 +988,25 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
                 );
               })}
 
+              {we.skip
+                ? Array.from({ length: Math.max(0, we.skip.planned - we.sets.length) }, (_, k) => (
+                    <View key={`skip-${k}`} style={[st.row, st.setRow, { backgroundColor: '#161A20' }]} accessible accessibilityLabel={`Set ${we.sets.length + k + 1} skipped`}>
+                      <Text style={{ width: 34, color: '#5B6472', fontSize: 15, fontWeight: '700' }}>{we.sets.length + k + 1}</Text>
+                      <Text style={{ flex: 1, color: '#5B6472', fontSize: 14 }}>Skipped</Text>
+                      <View style={{ width: 40, alignItems: 'center' }}>
+                        <Ionicons name="play-skip-forward" size={15} color="#5B6472" />
+                      </View>
+                    </View>
+                  ))
+                : null}
+
               <Animated.View layout={listLayout}>
+              {we.skip ? null : (
               <Pressable onPress={() => addSet(ei)} style={st.addSet} accessibilityRole="button">
                 <Ionicons name="add" size={18} color={C.text} />
                 <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>Add set</Text>
               </Pressable>
+              )}
               {exerciseDone(we.sets) ? (
                 <Pressable onPress={() => setAskEi(ei)} style={st.feelRow} accessibilityRole="button" accessibilityLabel={we.feel ? `Felt ${feelLabel(we.feel)}. Change` : 'How was it?'}>
                   {we.feel ? <Face id={we.feel} size={24} /> : <Ionicons name="happy-outline" size={20} color={C.sub} />}
@@ -971,6 +1054,69 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
 
       <WorkloadSheet ask={askEi != null ? askFor(askEi) : null} onPick={(f) => askEi != null && pickFeel(askEi, f)} onClose={() => setAskEi(null)} />
 
+      <ExerciseMenuSheet
+        menu={menuEi != null ? menuFor(menuEi) : null}
+        onClose={() => setMenuEi(null)}
+        onHistory={() => {
+          const id = menuEi != null ? w.exercises[menuEi]?.exerciseId : undefined;
+          setMenuEi(null);
+          if (id) nav.open({ name: 'exerciseHistory', id });
+        }}
+        onRange={() => {
+          const id = menuEi != null ? w.exercises[menuEi]?.exerciseId : undefined;
+          setMenuEi(null);
+          if (id) nav.open({ name: 'exercise', id });
+        }}
+        onNotes={() => {
+          const id = menuEi != null ? w.exercises[menuEi]?.exerciseId : undefined;
+          setMenuEi(null);
+          if (id) nav.open({ name: 'setupNotes', id });
+        }}
+        onSkip={() => {
+          const ei = menuEi;
+          setMenuEi(null);
+          if (ei != null) setTimeout(() => setSkipEi(ei), 250);
+        }}
+        onUnskip={() => {
+          if (menuEi != null) unskip(menuEi);
+          setMenuEi(null);
+        }}
+        onReplace={() => {
+          const ei = menuEi;
+          setMenuEi(null);
+          if (ei != null) setTimeout(() => setReplaceEi(ei), 250);
+        }}
+        onMove={(by) => {
+          if (menuEi == null) return;
+          const j = menuEi + by;
+          if (j < 0 || j >= w.exercises.length) return;
+          moveExercise(menuEi, by);
+          setMenuEi(j);
+        }}
+        onRemove={() => {
+          const ei = menuEi;
+          setMenuEi(null);
+          if (ei != null) removeExercise(ei);
+        }}
+      />
+
+      <SkipSheet
+        target={(() => {
+          const we = skipEi != null ? w.exercises[skipEi] : undefined;
+          const ex = we && exerciseOf(we.exerciseId);
+          if (!we || !ex) return null;
+          return {
+            name: ex.name,
+            muscle: ex.muscle,
+            sub: isCardio(ex) ? `${we.sets.length} rounds` : `Goal ${rangeText(ex)} reps · ${we.sets.length} sets`,
+            done: we.sets.filter((x) => x.done).length,
+            planned: we.sets.length,
+          };
+        })()}
+        onSkip={(reason, note) => skipEi != null && skipNow(skipEi, reason, note)}
+        onClose={() => setSkipEi(null)}
+      />
+
       <ExercisePicker visible={picking} exclude={w.exercises.map((e) => e.exerciseId)} onClose={() => setPicking(false)} onPick={addExercises} />
 
       <ExercisePicker
@@ -1007,7 +1153,30 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   );
 }
 
+/** "Skipped · Sore" or "2 of 3 sets · Rest skipped · No time": small tags on a skipped card. */
+export function SkipTags({ skip, done = 0 }: { skip: { reason?: SkipReason; planned: number }; done?: number }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {done ? (
+        <>
+          <Text style={[st.tag, { color: C.green, backgroundColor: C.greenDeep }]}>
+            {done} of {skip.planned} sets
+          </Text>
+          <Text style={[st.tag, { color: C.sub, backgroundColor: C.line }]}>Rest skipped</Text>
+        </>
+      ) : (
+        <Text style={[st.tag, { color: C.sub, backgroundColor: C.line }]}>Skipped</Text>
+      )}
+      {skip.reason ? <Text style={[st.tag, { color: C.orange, backgroundColor: C.orangeDeep }]}>{SKIP_LABEL[skip.reason]}</Text> : null}
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
+  skippedCard: { backgroundColor: '#161A20', paddingVertical: 12 },
+  skipBadge: { width: 36, height: 36, borderRadius: 10, backgroundColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  tag: { fontSize: 12, fontWeight: '700', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' },
+  skipNote: { color: C.sub, fontSize: 13, lineHeight: 18, fontStyle: 'italic' },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 8, minHeight: 64 },
   clock: { color: C.text, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] },
   restPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.blueDeep, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },

@@ -1,5 +1,5 @@
 // Plain workout logic, with no React Native imports, so it can be tested in Node.
-import type { Data, SetEntry, Workout, WorkoutExercise } from './types';
+import type { Data, SetEntry, SkippedExercise, SkipReason, Workout, WorkoutExercise } from './types';
 
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -85,9 +85,12 @@ export function lastDone(workouts: Workout[], exerciseId: string): number | null
   return w ? w.startedAt : null;
 }
 
+/** Blank sets an exercise with no history starts with (delete extras or add more). */
+export const NEW_SETS = 3;
+
 /** New sets, filled in with last time's numbers so a normal set is just a tap on ✓. */
 export function startingSets(previous: SetEntry[], cardio = false): SetEntry[] {
-  if (!previous.length) return [cardio ? { weight: 0, reps: 0, seconds: 0, done: false } : { weight: 0, reps: 0, done: false }];
+  if (!previous.length) return cardio ? [{ weight: 0, reps: 0, seconds: 0, done: false }] : Array.from({ length: NEW_SETS }, () => ({ weight: 0, reps: 0, done: false }));
   return previous.map(fresh);
 }
 
@@ -122,16 +125,56 @@ export function unfinishedSets(w: Workout) {
  * 'discard' drops them. Empty sets and exercises with nothing done are removed.
  */
 export function finishWorkout(w: Workout, unfinished: 'complete' | 'discard', now = Date.now()): Workout {
-  const exercises: WorkoutExercise[] = w.exercises
-    .map((ex) => ({
-      ...ex,
-      sets: ex.sets
-        .map((s) => (!s.done && unfinished === 'complete' && filled(s) ? { ...s, done: true, doneAt: now } : s))
-        .filter(counts),
-    }))
-    .filter((ex) => ex.sets.length > 0);
-  return { ...w, exercises, finishedAt: now, note: w.note.trim() };
+  const skipped: SkippedExercise[] = [...(w.skipped ?? [])];
+  const exercises: WorkoutExercise[] = [];
+  for (const ex of w.exercises) {
+    const sets = ex.sets.map((s) => (!s.done && unfinished === 'complete' && filled(s) ? { ...s, done: true, doneAt: now } : s)).filter(counts);
+    if (ex.skip) {
+      const { blank: _blank, ...skip } = ex.skip;
+      const note = skip.note?.trim() || undefined;
+      // Skipped with nothing done: kept apart, so it never looks like a session of the exercise.
+      if (!sets.length) skipped.push({ exerciseId: ex.exerciseId, reason: skip.reason, note, planned: skip.planned });
+      else exercises.push({ ...ex, sets, skip: { ...skip, note } });
+      continue;
+    }
+    if (sets.length) exercises.push({ ...ex, sets });
+  }
+  const out: Workout = { ...w, exercises, finishedAt: now, note: w.note.trim() };
+  if (skipped.length) out.skipped = skipped;
+  else delete out.skipped;
+  return out;
 }
+
+/**
+ * "Skip today": sets you've done stay (a short session); the rest come off and are kept for Undo.
+ * The exercise stays in the routine.
+ */
+export function skipExercise(w: Workout, ei: number, reason?: SkipReason, note?: string): Workout {
+  return {
+    ...w,
+    exercises: w.exercises.map((ex, i) => {
+      if (i !== ei || ex.skip) return ex;
+      const done = ex.sets.filter((s) => s.done);
+      const blank = ex.sets.filter((s) => !s.done);
+      return { ...ex, sets: done, skip: { reason, note: note?.trim() || undefined, planned: ex.sets.length, blank } };
+    }),
+  };
+}
+
+/** Undo a skip: the sets that came off go back on, after the ones you did. */
+export function unskipExercise(w: Workout, ei: number): Workout {
+  return {
+    ...w,
+    exercises: w.exercises.map((ex, i) => {
+      if (i !== ei || !ex.skip) return ex;
+      const { skip, ...rest } = ex;
+      return { ...rest, sets: [...ex.sets, ...(skip.blank ?? [])] };
+    }),
+  };
+}
+
+/** "Sore", "No time": the reason's label. */
+export const SKIP_LABEL: Record<SkipReason, string> = { sore: 'Sore', injury: 'Injury', equipment: 'No equipment', time: 'No time' };
 
 /** Best set ever for an exercise, by estimated 1RM, plus the heaviest weight. */
 export function bestFor(workouts: Workout[], exerciseId: string, excludeId?: string) {

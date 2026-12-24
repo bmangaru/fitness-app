@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Nav } from '../../App';
 import MedalPopup from '../components/MedalPopup';
 import MuscleBadge from '../components/MuscleIcon';
+import SkippedRow, { PartialLine, ReasonTag } from '../components/SkippedRow';
 import { NextMedalRow, WeekRingView } from '../components/Progression';
 import { Button, Card, Divider, SectionLabel, Stat, TopBar, s as ui } from '../components/ui';
 import * as haptic from '../haptics';
@@ -174,8 +175,9 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
                     <View style={{ flex: 1 }}>
                       <Text style={ui.rowText}>{ex?.name ?? 'Exercise'}</Text>
                       <Text style={ui.rowSub}>{isCardio(ex) ? cardioSummary(we.sets) : we.sets.map((s) => `${fmt(s.weight)}×${s.reps}`).join('  ·  ')}</Text>
+                      {we.skip ? <PartialLine skip={we.skip} done={we.sets.length} /> : null}
                     </View>
-                    {isCardio(ex) ? null : (
+                    {we.skip?.reason ? <ReasonTag reason={we.skip.reason} /> : isCardio(ex) ? null : (
                       <Text style={[ui.rowSub, { color: C.faint }]}>
                         {fmt(top.weight)} × {top.reps}
                       </Text>
@@ -184,7 +186,16 @@ export default function FinishScreen({ nav, unfinished }: { nav: Nav; unfinished
                 </View>
               );
             })}
+            {(preview.skipped ?? []).map((sk, i) => (
+              <View key={`skip-${sk.exerciseId}-${i}`}>
+                {preview.exercises.length || i > 0 ? <Divider /> : null}
+                <SkippedRow item={sk} name={nameOf(sk.exerciseId)} />
+              </View>
+            ))}
           </Card>
+          {preview.skipped?.length || preview.exercises.some((e) => e.skip) ? (
+            <Text style={{ color: C.sub, fontSize: 13, lineHeight: 18, marginHorizontal: 4 }}>Skipped sets don’t count as misses. Next time starts where you left off.</Text>
+          ) : null}
         </View>
 
         <View style={{ gap: 8 }}>

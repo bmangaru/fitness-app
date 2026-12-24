@@ -88,9 +88,9 @@ export function detectPlateau(exercise: Pick<Exercise, 'kind' | 'muscle'> | unde
   const since = coach?.at ?? -Infinity;
   if (lightWeekFor(sessions, coach)) return null;
   // Newest sessions after the coach's last word, lighter-week sessions left out.
-  const recent = sessions.filter((s) => s.at >= since && !light.has(s));
+  const recent = sessions.filter((s) => s.at >= since && !light.has(s) && !s.partial);
   if (recent.length < PLATEAU_SESSIONS) return null;
-  const all = sessions.filter((s) => !light.has(s));
+  const all = sessions.filter((s) => !light.has(s) && !s.partial);
   // Count back from today: sessions in a row that didn't beat the best before them.
   let run = 0;
   for (let i = 0; i < recent.length; i++) {

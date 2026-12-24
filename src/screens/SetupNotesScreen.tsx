@@ -12,8 +12,8 @@ import { C } from '../theme';
 import type { SetupNote } from '../types';
 
 /**
- * Setup notes for one exercise: seat height, bench angle, pin… Numbers get − and +; anything
- * else is a word you type. Saved as you go. Shown in the exercise's "…" menu.
+ * Cue and setup notes for one exercise: the cue shown under its name, then seat height, bench
+ * angle, pin… Numbers get − and +; anything else is a word you type. Saved as you go.
  */
 export default function SetupNotesScreen({ id, nav }: { id: string; nav: Nav }) {
   const { data, update } = useData();
@@ -21,7 +21,7 @@ export default function SetupNotesScreen({ id, nav }: { id: string; nav: Nav }) 
   if (!ex) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
-        <TopBar onBack={() => nav.back()} title="Setup notes" />
+        <TopBar onBack={() => nav.back()} title="Cue and setup notes" />
       </SafeAreaView>
     );
   }
@@ -49,12 +49,14 @@ export default function SetupNotesScreen({ id, nav }: { id: string; nav: Nav }) 
     );
   };
 
+  const editCue = () => Alert.prompt('Cue', `Shown under ${ex.name} every time.`, (t) => update((d) => ({ ...d, exercises: d.exercises.map((e) => (e.id === id ? { ...e, cue: t.trim() } : e)) })), 'plain-text', ex.cue);
+
   const used = new Set(notes.map((n) => n.label.toLowerCase()));
   const chips = suggestionsFor(ex.equipment).filter((s) => !used.has(s.toLowerCase()));
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top', 'bottom']}>
-      <TopBar onBack={() => nav.back()} title="Setup notes" />
+      <TopBar onBack={() => nav.back()} title="Cue and setup notes" />
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, gap: 16 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <MuscleBadge muscle={ex.muscle} size={36} />
@@ -63,6 +65,14 @@ export default function SetupNotesScreen({ id, nav }: { id: string; nav: Nav }) 
           </Text>
         </View>
 
+        <Text style={st.label}>CUE</Text>
+        <Pressable onPress={editCue} style={[st.card, st.row]} accessibilityRole="button" accessibilityLabel={ex.cue ? `Cue: ${ex.cue}. Change` : 'Add a cue'}>
+          <Ionicons name="chatbox-ellipses-outline" size={20} color={C.blue} />
+          <Text style={{ flex: 1, color: ex.cue ? C.text : C.sub, fontSize: 16 }}>{ex.cue || 'Add a cue, like “Push hips back”'}</Text>
+          <Ionicons name="pencil" size={16} color={C.sub} />
+        </Pressable>
+
+        <Text style={[st.label, { marginBottom: -6 }]}>SETUP NOTES</Text>
         {notes.length ? (
           <View style={st.card}>
             {notes.map((n, i) => (
@@ -103,7 +113,7 @@ export default function SetupNotesScreen({ id, nav }: { id: string; nav: Nav }) 
             <Text style={{ color: C.sub, fontSize: 14 }}>Other…</Text>
           </Pressable>
         </View>
-        <Text style={{ color: '#6B7482', fontSize: 13, lineHeight: 18 }}>Shown in this exercise’s “…” menu during a workout. Tap a setting’s name to change, rename or remove it.</Text>
+        <Text style={{ color: '#6B7482', fontSize: 13, lineHeight: 18 }}>The cue shows under the exercise’s name; the notes show in its “…” menu. Tap a setting’s name to change, rename or remove it.</Text>
         <Button label="Done" onPress={() => nav.back()} />
       </ScrollView>
     </SafeAreaView>

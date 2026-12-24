@@ -8,6 +8,7 @@ import CardioRounds from '../components/CardioRounds';
 import DeleteWorkoutSheet from '../components/DeleteWorkoutSheet';
 import Keypad, { Host, KeyField, useKeyTyping } from '../components/Keypad';
 import MuscleBadge from '../components/MuscleIcon';
+import SkippedRow, { PartialLine, ReasonTag } from '../components/SkippedRow';
 import Face from '../components/Face';
 import { feelLabel } from '../plan';
 import SwipeRow from '../components/SwipeRow';
@@ -207,6 +208,7 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
                   <Text style={{ color: C.text, fontSize: 17, fontWeight: '700', flex: 1 }} numberOfLines={1}>
                     {ex?.name ?? 'Deleted exercise'}
                   </Text>
+                  {we.skip?.reason && !editing ? <ReasonTag reason={we.skip.reason} /> : null}
                   {we.feel && !editing ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }} accessibilityLabel={`Felt ${feelLabel(we.feel)}`}>
                       <Face id={we.feel} size={22} />
@@ -214,6 +216,7 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
                     </View>
                   ) : null}
                 </View>
+                {we.skip && !editing ? <PartialLine skip={we.skip} done={sets.length} /> : null}
 
                 {cardio ? (
                   editing ? (
@@ -321,6 +324,16 @@ export default function WorkoutDetailScreen({ id, nav }: { id: string; nav: Nav 
               </Card>
             );
           })}
+
+          {!editing && w.skipped?.length ? (
+            <Card>
+              {w.skipped.map((sk, i) => (
+                <View key={`skip-${sk.exerciseId}-${i}`} style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line } : undefined}>
+                  <SkippedRow item={sk} name={exOf(sk.exerciseId)?.name ?? 'Deleted exercise'} />
+                </View>
+              ))}
+            </Card>
+          ) : null}
 
           {editing ? (
             <Text style={{ color: '#6B7482', fontSize: 12, textAlign: 'center' }}>Swipe a set left to remove it.</Text>

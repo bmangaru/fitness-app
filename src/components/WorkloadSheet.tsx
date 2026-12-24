@@ -117,11 +117,13 @@ export default function WorkloadSheet({
                 <View style={{ width: 32 }} />
               </View>
               {sug.tiles.slice(0, 6).map((t, i) => (
-                <View key={i} style={st.whyRow} accessible accessibilityLabel={`Set ${i + 1}: goal ${t.target ?? 'none'}, did ${t.reps}. ${FEELS.find((f) => f.id === t.feel)?.label}`}>
+                <View key={i} style={st.whyRow} accessible accessibilityLabel={`Set ${i + 1}: goal ${t.goalText ?? t.target ?? 'none'}, did ${t.reps}. ${FEELS.find((f) => f.id === t.feel)?.label}`}>
                   <Text style={{ width: 40, color: C.text, fontSize: 16, fontWeight: '800' }}>{i + 1}</Text>
-                  <View style={{ flex: 1 }} />
+                  <Text style={{ flex: 1, color: C.sub, fontSize: 12.5 }} numberOfLines={1}>
+                    {sug.firstTime && t.weight ? `${t.weight} lb${i === 0 && sug.warmUp ? ' · warm-up?' : ''}` : ''}
+                  </Text>
                   <View style={[st.box, { backgroundColor: C.card }]}>
-                    <Text style={{ color: C.faint, fontSize: 17, fontWeight: '800' }}>{t.target ?? '—'}</Text>
+                    <Text style={{ color: C.faint, fontSize: t.goalText ? 15 : 17, fontWeight: '800' }}>{t.goalText ?? t.target ?? '—'}</Text>
                   </View>
                   <View style={[st.box, { backgroundColor: TONE[t.feel].bg }]}>
                     <Text style={{ color: TONE[t.feel].fg, fontSize: 17, fontWeight: '800' }}>{t.reps}</Text>
@@ -156,6 +158,14 @@ export default function WorkloadSheet({
                 <Ionicons name="information" size={17} color={C.blue} />
               </Pressable>
             </View>
+            {sug?.firstTime && sug.tiles[0]?.goalText ? (
+              <View style={st.first}>
+                <Ionicons name="star-outline" size={15} color={C.blue} />
+                <Text style={{ flex: 1, color: C.blueSoft, fontSize: 13.5 }}>
+                  First time: compared with your <Text style={{ fontWeight: '800' }}>{sug.tiles[0].goalText}</Text> goal
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -217,6 +227,7 @@ const st = StyleSheet.create({
   tip: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: C.blueDeep },
   bulb: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#1F4570', alignItems: 'center', justifyContent: 'center' },
   next: { borderRadius: 14, backgroundColor: C.blueDeep, padding: 12 },
+  first: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, backgroundColor: C.blueDeep, paddingHorizontal: 12, paddingVertical: 9 },
   tag: { color: C.bg, backgroundColor: C.blue, fontSize: 9.5, fontWeight: '900', letterSpacing: 0.4, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   info: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.blueDeep, alignItems: 'center', justifyContent: 'center' },
   round: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.line, alignItems: 'center', justifyContent: 'center' },

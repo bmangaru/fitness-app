@@ -66,12 +66,31 @@ export type SetEntry = {
   doneAt?: number;
 };
 
+/** Why an exercise was skipped (optional). */
+export type SkipReason = 'sore' | 'injury' | 'equipment' | 'time';
+
+/** "Skip today" on an exercise: why, a note, and how many sets it had when you skipped it. */
+export type Skip = {
+  reason?: SkipReason;
+  /** "Left forearm, sore since Tuesday's pull day". */
+  note?: string;
+  /** Sets on the card when you skipped it, done ones included ("2 of 3 sets"). */
+  planned: number;
+  /** While the workout is going: the sets that were taken off, so Undo can put them back. */
+  blank?: SetEntry[];
+};
+
 export type WorkoutExercise = {
   exerciseId: string;
   sets: SetEntry[];
   /** Your answer to "How was it?". Missing = not asked or skipped (counts as Just right). */
   feel?: Feel;
+  /** Skipped today after some sets (a short session), or while the workout is going. */
+  skip?: Skip;
 };
+
+/** An exercise skipped with no sets done, kept on the saved workout for Finish, History and the Sheet. */
+export type SkippedExercise = { exerciseId: string; reason?: SkipReason; note?: string; planned: number };
 
 export type Workout = {
   id: string;
@@ -89,6 +108,8 @@ export type Workout = {
   offDay?: boolean;
   /** A ride or walk tracked with GPS (Round 20). Such a workout has no exercises. */
   outdoor?: Outdoor;
+  /** Exercises skipped with nothing done (Round 22). Partly done ones stay in exercises with `skip`. */
+  skipped?: SkippedExercise[];
 };
 
 export type OutdoorKind = 'ride' | 'walk';

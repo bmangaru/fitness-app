@@ -19,6 +19,10 @@
  *   Strength: Date | Workout | Set N: Weight, Reps, Set Vol, 1RM | Overall Vol | Notes
  *   Cardio:   Date | Workout | Round N: Time, Distance, Pace, Level, Cal | Total Time | Total Distance | Notes
  * A hidden last column holds the workout's id, so edits replace the row and deletes remove it.
+ *
+ * Skips (Round 22): a skipped exercise still gets its row, with "Skipped · Sore · your note" in
+ * Notes. A "Skips" tab lists every skip in one place for analysis:
+ *   Date | Workout | Exercise | Group | Muscle | Reason | Sets done | Sets planned | Note
  */
 
 var TITLE_ROW = 1;
@@ -71,6 +75,11 @@ function doPost(e) {
         writeRow(sh, ex, w);
         touched[sh.getName()] = true;
       });
+      if (w.skips && w.skips.length) {
+        var sk = skipsTab(ss);
+        w.skips.forEach(function (s) { writeSkip(sk, s, w); });
+        touched[sk.getName()] = true;
+      }
     });
 
     Object.keys(touched).forEach(function (name) {
@@ -213,7 +222,7 @@ function writeRow(sh, ex, w) {
       row[c + 1] = s.reps;
     }
   });
-  row[width - 2] = w.notes || '';
+  row[width - 2] = [skipText(ex.skip), w.notes || ''].filter(function (x) { return x; }).join(' · ');
   row[width - 1] = w.id;
   var r = Math.max(sh.getLastRow() + 1, FIRST_DATA);
   sh.getRange(r, 1, 1, width).setValues([row]);
@@ -347,6 +356,44 @@ function applyFormatting(sh, ex, sets) {
     );
   });
   sh.setConditionalFormatRules(rules);
+}
+
+// ---------- skips ----------
+
+var SKIPS = 'Skips';
+var SKIP_HEADS = ['Date', 'Workout', 'Exercise', 'Group', 'Muscle', 'Reason', 'Sets done', 'Sets planned', 'Note', 'id'];
+
+/** "Skipped · Sore · Left forearm" or "2 of 3 sets, rest skipped · No time" for the Notes column. */
+function skipText(skip) {
+  if (!skip) return '';
+  var head = skip.done ? skip.done + ' of ' + skip.planned + ' sets, rest skipped' : 'Skipped';
+  return [head, skip.reason, skip.note].filter(function (x) { return x; }).join(' · ');
+}
+
+/** The Skips tab, made the first time: same rows as the exercise tabs (title, blank, headings). */
+function skipsTab(ss) {
+  var sh = ss.getSheetByName(SKIPS);
+  if (sh) return sh;
+  sh = ss.insertSheet(SKIPS);
+  var width = SKIP_HEADS.length;
+  sh.getRange(TITLE_ROW, 1).setValue('Skipped exercises').setFontWeight('bold').setFontSize(14).setFontColor('#FFFFFF');
+  sh.getRange(TITLE_ROW, 1, 1, width).setBackground('#8A94A3');
+  sh.getRange(GROUP_ROW, 1).setValue('Why exercises were skipped, for spotting patterns (soreness, injuries).');
+  sh.getRange(HEAD_ROW, 1, 1, width).setValues([SKIP_HEADS]).setFontWeight('bold').setBackground('#EFEFEF');
+  sh.setTabColor('#8A94A3');
+  sh.setFrozenRows(HEAD_ROW);
+  sh.setColumnWidth(1, 100);
+  sh.setColumnWidth(3, 160);
+  sh.setColumnWidth(9, 320);
+  sh.hideColumns(width);
+  return sh;
+}
+
+function writeSkip(sh, s, w) {
+  var row = [new Date(w.date), w.name || '', s.exercise || '', s.group || '', s.muscle || '', s.reason || '', s.done || 0, s.planned || 0, s.note || '', w.id];
+  var r = Math.max(sh.getLastRow() + 1, FIRST_DATA);
+  sh.getRange(r, 1, 1, row.length).setValues([row]);
+  sh.getRange(r, 1).setNumberFormat('m/d/yyyy');
 }
 
 function removeDefaultTab(ss) {

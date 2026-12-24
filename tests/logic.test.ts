@@ -26,7 +26,10 @@ test('Sets start filled from last time, and extra sets copy sensibly', () => {
   const sets = startingSets(prev);
   assert.deepEqual(sets, [{ weight: 80, reps: 10, done: false }]);
   assert.deepEqual(nextSet(sets, prev), { weight: 80, reps: 10, done: false });
-  assert.deepEqual(startingSets([]), [{ weight: 0, reps: 0, done: false }]);
+  // No history: 3 blank sets to start (cardio still starts with one round).
+  assert.equal(startingSets([]).length, 3);
+  assert.deepEqual(startingSets([])[0], { weight: 0, reps: 0, done: false });
+  assert.equal(startingSets([], true).length, 1);
 });
 
 test('Finishing ticks or drops unticked sets, and removes empty ones', () => {

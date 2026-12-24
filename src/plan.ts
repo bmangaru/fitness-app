@@ -51,7 +51,16 @@ export const rangeText = (e?: Pick<Exercise, 'repMin' | 'repMax'> | null) => {
 };
 
 /** One past session of an exercise. */
-export type Session = { at: number; sets: SetEntry[]; feel: Feel; offDay: boolean };
+export type Session = {
+  at: number;
+  sets: SetEntry[];
+  feel: Feel;
+  offDay: boolean;
+  /** Skipped partway (a short session): the sets left undone never count as misses. */
+  partial?: boolean;
+  /** How many sets it had before the skip. */
+  planned?: number;
+};
 
 const DAY = 86_400_000;
 
@@ -63,7 +72,7 @@ export function sessionsOf(workouts: Workout[], exerciseId: string, beforeId?: s
     const ex = w.exercises.find((e) => e.exerciseId === exerciseId);
     const sets = ex?.sets.filter(counts) ?? [];
     if (!sets.length) continue;
-    out.push({ at: w.startedAt, sets, feel: ex?.feel ?? 'right', offDay: !!w.offDay });
+    out.push({ at: w.startedAt, sets, feel: ex?.feel ?? 'right', offDay: !!w.offDay, ...(ex?.skip ? { partial: true, planned: ex.skip.planned } : {}) });
   }
   return out;
 }
@@ -146,12 +155,14 @@ export function planFor(exercise: Pick<Exercise, 'repMin' | 'repMax' | 'step' | 
   const lightSince = opts.lightSince;
   const light = new Set(lightSince == null ? [] : sessions.filter((x) => x.at >= lightSince).slice(-LIGHT_SESSIONS));
   let li = 0;
-  while ((sessions[li].offDay || light.has(sessions[li])) && sessions[li + 1] && !beats(sessions[li], sessions[li + 1])) li++;
+  // A session skipped partway is passed over too: the sets you skipped never count against you.
+  while (sessions[li + 1] && (sessions[li].partial || ((sessions[li].offDay || light.has(sessions[li])) && !beats(sessions[li], sessions[li + 1])))) li++;
   const last = sessions[li];
   const before = sessions[li + 1];
   const now = opts.now ?? Date.now();
   const comeback = comebackFor(sessions, { comebackSince: opts.comebackSince ?? null }, now);
-  const sets = last.sets;
+  // Only a short session to go on: plan the sets it was meant to have, repeating the last one.
+  const sets = last.partial && last.planned && last.planned > last.sets.length ? [...last.sets, ...Array.from({ length: last.planned - last.sets.length }, () => last.sets[last.sets.length - 1])] : last.sets;
   const weight = Math.max(...sets.map((s) => s.weight));
   const n = sets.length;
   const lastReps = sets.map((s) => s.reps);

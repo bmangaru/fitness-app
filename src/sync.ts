@@ -1,5 +1,5 @@
-import { GROUP_MUSCLES, isCardio } from './library';
-import { counts } from './logic';
+import { GROUP_MUSCLES, isCardio, MUSCLES } from './library';
+import { counts, SKIP_LABEL } from './logic';
 import type { Data, Exercise, Group, SyncState, Workout } from './types';
 
 /**
@@ -17,6 +17,21 @@ export function groupOf(ex: Exercise | undefined): Group {
 
 /** What a workout looks like to the sheet: only sets you did, with names and groups filled in. */
 export function sheetWorkout(w: Workout, exercises: Exercise[]) {
+  const find = (id: string) => exercises.find((e) => e.id === id);
+  // Skips (Round 22): marked on the exercise's own tab, and listed together on a "Skips" tab.
+  const skipOf = (s: { reason?: keyof typeof SKIP_LABEL; note?: string; planned: number }, done: number) => ({
+    reason: s.reason ? SKIP_LABEL[s.reason] : '',
+    note: s.note ?? '',
+    done,
+    planned: s.planned,
+  });
+  const skips = [
+    ...w.exercises.filter((we) => we.skip).map((we) => ({ id: we.exerciseId, skip: skipOf(we.skip!, we.sets.filter(counts).length) })),
+    ...(w.skipped ?? []).map((sk) => ({ id: sk.exerciseId, skip: skipOf(sk, 0) })),
+  ].map(({ id, skip }) => {
+    const ex = find(id);
+    return { exercise: ex?.name ?? 'Exercise', group: groupOf(ex), muscle: ex ? (MUSCLES[ex.muscle]?.label ?? '') : '', ...skip };
+  });
   return {
     id: w.id,
     name: w.name,
@@ -31,6 +46,7 @@ export function sheetWorkout(w: Workout, exercises: Exercise[]) {
           name: ex?.name ?? 'Exercise',
           group: groupOf(ex),
           cardio,
+          ...(we.skip ? { skip: skipOf(we.skip, sets.length) } : {}),
           sets: sets.map((s) =>
             cardio
               ? { seconds: s.seconds ?? 0, miles: s.miles ?? 0, level: s.level ?? 0, calories: s.calories ?? 0 }
@@ -39,12 +55,20 @@ export function sheetWorkout(w: Workout, exercises: Exercise[]) {
         };
       })
       .filter((e) => e.sets.length)
+      // Skipped with nothing done: a row on the exercise's tab that says so.
+      .concat(
+        (w.skipped ?? []).map((sk) => {
+          const ex = find(sk.exerciseId);
+          return { name: ex?.name ?? 'Exercise', group: groupOf(ex), cardio: isCardio(ex), skip: skipOf(sk, 0), sets: [] };
+        }),
+      )
       // A ride or walk goes to the sheet as one cardio row: moving time, miles, calories.
       .concat(
         w.outdoor
           ? [{ name: w.outdoor.kind === 'walk' ? 'Walk (outdoors)' : 'Ride (outdoors)', group: 'cardio' as Group, cardio: true, sets: [{ seconds: w.outdoor.movingSec, miles: w.outdoor.miles, level: 0, calories: w.outdoor.calories ?? 0 }] }]
           : [],
       ),
+    skips,
   };
 }
 
