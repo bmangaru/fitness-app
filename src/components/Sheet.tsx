@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -10,8 +10,14 @@ import { C } from '../theme';
  * A bottom sheet: rises from the bottom over a dimmed screen, and closes by tapping outside,
  * pulling it down (1:1 with your finger, gliding the rest of the way), or Back.
  */
-export default function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
+export default function Sheet({ visible, onClose, onHidden, children }: { visible: boolean; onClose: () => void; /** Called once it's fully gone, so another sheet or page can open safely. */ onHidden?: () => void; children: React.ReactNode }) {
   const [mounted, setMounted] = useState(visible);
+  // iOS can't show a new pop-up while one is still closing: tell the caller when this one is gone.
+  const wasMounted = useRef(mounted);
+  useEffect(() => {
+    if (wasMounted.current && !mounted) onHidden?.();
+    wasMounted.current = mounted;
+  }, [mounted]); // eslint-disable-line react-hooks/exhaustive-deps
   const [h, setH] = useState(600);
   // 0 = fully open, 1 = fully closed.
   const off = useSharedValue(1);

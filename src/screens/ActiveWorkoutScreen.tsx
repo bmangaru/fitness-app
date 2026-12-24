@@ -70,6 +70,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
   // The "…" menu and the "Skip today?" sheet: which card they're for.
   const [menuEi, setMenuEi] = useState<number | null>(null);
   const [skipEi, setSkipEi] = useState<number | null>(null);
+  // What to open once the menu has fully closed (iOS can't show two pop-ups at once).
+  const afterMenu = useRef<(() => void) | null>(null);
   // "Set 3 removed · Undo": what was removed and how to put it back, for about 5 seconds.
   const [undo, setUndo] = useState<{ text: string; restore: () => void; key: number } | null>(null);
   useEffect(() => {
@@ -1056,7 +1058,15 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
 
       <ExerciseMenuSheet
         menu={menuEi != null ? menuFor(menuEi) : null}
-        onClose={() => setMenuEi(null)}
+        onClose={() => {
+          afterMenu.current = null;
+          setMenuEi(null);
+        }}
+        onHidden={() => {
+          const next = afterMenu.current;
+          afterMenu.current = null;
+          if (next) setTimeout(next, 120);
+        }}
         onHistory={() => {
           const id = menuEi != null ? w.exercises[menuEi]?.exerciseId : undefined;
           setMenuEi(null);
@@ -1074,8 +1084,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         }}
         onSkip={() => {
           const ei = menuEi;
+          if (ei != null) afterMenu.current = () => setSkipEi(ei);
           setMenuEi(null);
-          if (ei != null) setTimeout(() => setSkipEi(ei), 250);
         }}
         onUnskip={() => {
           if (menuEi != null) unskip(menuEi);
@@ -1083,8 +1093,8 @@ export default function ActiveWorkoutScreen({ nav }: { nav: Nav }) {
         }}
         onReplace={() => {
           const ei = menuEi;
+          if (ei != null) afterMenu.current = () => setReplaceEi(ei);
           setMenuEi(null);
-          if (ei != null) setTimeout(() => setReplaceEi(ei), 250);
         }}
         onMove={(by) => {
           if (menuEi == null) return;

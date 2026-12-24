@@ -36,6 +36,7 @@ export type ExerciseMenu = {
 export default function ExerciseMenuSheet({
   menu,
   onClose,
+  onHidden,
   onHistory,
   onRange,
   onNotes,
@@ -47,6 +48,8 @@ export default function ExerciseMenuSheet({
 }: {
   menu: ExerciseMenu | null;
   onClose: () => void;
+  /** The sheet is fully gone: safe to open another sheet (Skip, Replace). */
+  onHidden?: () => void;
   onHistory: () => void;
   onRange: () => void;
   onNotes: () => void;
@@ -62,7 +65,7 @@ export default function ExerciseMenuSheet({
   const m = kept.current;
 
   return (
-    <Sheet visible={!!menu} onClose={onClose}>
+    <Sheet visible={!!menu} onClose={onClose} onHidden={onHidden}>
       {m ? (
         <SafeAreaView edges={['bottom']} style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, gap: 14 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
